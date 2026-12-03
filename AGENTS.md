@@ -1,0 +1,64 @@
+﻿# CaseLoop — working agreement
+
+## Commits
+
+- **Never add `Co-Authored-By` or any co-author trailer.** The founder is the
+  only author. Plain, descriptive messages; no tool attribution.
+
+## Code style — human-oriented
+
+Write for the next person reading the file at 1 a.m. during an incident:
+
+- Names should say what a thing *is* or *does* in the product's language
+  (`caseMembers`, `verificationNote`, `acceptedProposal` — not `data`, `item`,
+  `svc`).
+- Small functions with one reason to change. If a function needs a section
+  comment to explain itself, split it.
+- Comments explain **why** (a constraint, a legal rule, a deliberate
+  trade-off), not what the next line does. Link to the doc section when it
+  helps (`§4`).
+- Prefer explicit, boring code over clever abstractions. No premature
+  generic layers; duplication is cheaper than the wrong abstraction in a
+  one-person codebase.
+- Keep the domain boundary honest: `packages/core` stays I/O-free; the API
+  owns rules; the web app renders and mirrors rules for UX only.
+- Tests describe behaviour in plain language (`client CANNOT upload into
+  another case`), not implementation details.
+
+## Deployment constraint (do not forget)
+
+Cost-efficient **and** India-resident. Decision and costs:
+`docs/DEPLOYMENT.md`. Summary: OCI Mumbai (home region) with the Ampere A1
+Always Free VM upgraded to Pay As You Go, running the Compose stack; OCI
+Object Storage or S3 `ap-south-1` for documents + backups. Target ~$0–3/month.
+Fallback if OCI signup/capacity blocks: one 2 GB India VPS, ~$16–24/month.
+Railway, Fly, Render, and Neon (no Mumbai) cannot meet the residency rule.
+Upgrade only on measured triggers, not anticipation.
+
+## Repository map
+
+```
+apps/api   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI.
+apps/identity  Node 24 + Better Auth. Internal identity service, Drizzle schema, and migrations.
+packages/core  Domain types, zod schemas, state machines, vocabularies. No I/O.
+docs/      DEPLOYMENT.md (hosting decision).
+infra/     docker-compose: Postgres 17 + Redis 7 (+ MinIO under 'storage' profile).
+```
+
+## Commands
+
+```bash
+npm run db:up                         # Postgres + Redis
+npm run db:generate -w apps/identity  # after schema changes
+npm run db:migrate  -w apps/identity  # DDL + RLS policies (idempotent)
+npm run db:seed     -w apps/identity  # local sample accounts + cases (CASELOOP_LOCAL_AUTH=1)
+npm run dev:api                       # :4000, GET /healthz
+npm run dev:identity                  # internal Better Auth service, loopback :4001
+npm test                              # Node and Python suites; requires migrated PostgreSQL
+npm run typecheck                     # TypeScript workspaces
+```
+
+Security rule that is not negotiable: request handling connects as
+`caseloop_app` through `with_rls()` (Python) or `withRls()` (identity);
+`case_members` is the single authorization
+source; the leakage suite must stay green.

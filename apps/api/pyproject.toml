@@ -1,0 +1,25 @@
+[project]
+name = "caseloop-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.35,<2",
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "psycopg[binary,pool]>=3.2,<4",
+    "redis>=6,<9",
+    "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+browser = [
+    "playwright>=1.65.2",
+]
+dev = [
+    "moto[s3]>=5,<6",
+    "pytest>=8,<10",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

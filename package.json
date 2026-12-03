@@ -1,0 +1,22 @@
+{
+  "name": "caseloop-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CaseLoop FastAPI, identity, and domain packages.",
+  "workspaces": [
+    "apps/identity",
+    "packages/core"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:api",
+    "test:api": "uv run --project apps/api --locked pytest apps/api/tests",
+    "dev:api": "uv run --project apps/api --locked uvicorn caseloop_api.main:app --app-dir apps/api --host 127.0.0.1 --port 4000 --no-access-log",
+    "dev:identity": "npm run dev -w apps/identity",
+    "db:up": "docker compose -f infra/docker-compose.yml up -d",
+    "db:down": "docker compose -f infra/docker-compose.yml down"
+  }
+}

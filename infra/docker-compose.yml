@@ -1,0 +1,61 @@
+# CaseLoop local development stack — Postgres + Redis (+ optional MinIO).
+# Usage: docker compose -f infra/docker-compose.yml up -d
+# (or from the repo root: npm run db:up)
+#
+# MinIO (local S3 stand-in) is opt-in because minio/minio and quay.io/minio are
+# not pullable from every network in 2026: docker compose --profile storage up -d
+#
+# See docs/DEPLOYMENT.md for the India-hosted production stack.
+
+name: caseloop
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: caseloop-postgres
+    environment:
+      POSTGRES_USER: caseloop
+      POSTGRES_PASSWORD: caseloop
+      POSTGRES_DB: caseloop
+    ports:
+      - "5432:5432"
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caseloop -d caseloop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: caseloop-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: quay.io/minio/minio:latest
+    # Local S3 stand-in; opt-in (see header). Requires a reachable registry.
+    profiles: ["storage"]
+    container_name: caseloop-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: caseloop
+      MINIO_ROOT_PASSWORD: caseloop-minio-secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

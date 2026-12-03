@@ -1,0 +1,56 @@
+# Check the TypeScript workspaces and exercise the API on PostgreSQL.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: caseloop
+          POSTGRES_PASSWORD: caseloop
+          POSTGRES_DB: caseloop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U caseloop -d caseloop"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv
+      - run: npm ci
+      - run: uv sync --project apps/api --locked
+      - run: npm run db:migrate -w apps/identity
+      - run: npm test
+
