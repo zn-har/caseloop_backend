@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid5
@@ -6,23 +6,53 @@ from uuid import UUID, uuid5
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
+from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, ConfigDict, Field
 
-from .account import read_account
-from .database import with_rls
-from .identity import get_identity_session
+from ...auth import auth
+from ...auth.auth import read_account, require_session, session_error
+from ...auth.permissions import member_case, member_transaction, require_member_account
+from ...core.database import with_rls
+from ...core.timeline import record_activity
+from ...core.vocabularies import Assistance, Category, City
 
 router = APIRouter(prefix="/v1/cases", tags=["cases"])
 
-Category = Literal["Civil Law", "Criminal Law", "Family Law", "Property Law", "Corporate & Commercial",
-                   "Labour & Employment", "Tax Law", "Intellectual Property", "Consumer Protection",
-                   "Banking & Finance", "Environmental Law", "Cyber Law", "Constitutional Law",
-                   "Immigration", "Arbitration & Mediation", "Other"]
-City = Literal["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Ahmedabad",
-               "Jaipur", "Lucknow", "Chandigarh", "Kochi", "Indore", "Nagpur", "Bhopal", "Patna",
-               "Guwahati", "Thiruvananthapuram"]
-Assistance = Literal["Legal Consultation", "Court Representation", "Document Drafting", "Legal Notice",
-                     "Contract Review", "Dispute Resolution", "Compliance Advisory", "Due Diligence", "Other"]
+
+class ClientName(BaseModel):
+    name: str
+
+
+class CaseSummary(BaseModel):
+    refId: str
+    title: str
+    status: str
+
+
+class ClientCases(BaseModel):
+    user: ClientName
+    cases: list[CaseSummary]
+
+
+@router.get("", response_model=ClientCases, responses={401: {}, 403: {}, 503: {}})
+def list_cases(request: Request, response: Response) -> ClientCases | Response:
+    session = auth.get_identity_session(request)
+    if session is None:
+        return session_error(response, 401, "unauthorized")
+
+    try:
+        with with_rls(request.app.state.database, session.user.id) as connection:
+            account = read_account(connection, session)
+            if account is None or account.role == "admin" or account.access != "ready":
+                return session_error(response, 403, "forbidden")
+            cases = connection.execute(
+                'SELECT ref_id AS "refId", title, status FROM cases '
+                "ORDER BY last_activity_at DESC, ref_id",
+            ).fetchall()
+    except PoolTimeout:
+        return session_error(response, 503, "database_unavailable")
+
+    return ClientCases(user=ClientName(name=account.name), cases=cases)
 
 
 @router.get("/options")
@@ -40,21 +70,6 @@ class MatterInput(BaseModel):
     urgency: Literal["low", "medium", "high", "critical"]
     description: str = Field(min_length=30, max_length=10000)
     existingCaseNumber: str | None = Field(None, max_length=64)
-
-
-def require_session(request, response):
-    session = get_identity_session(request.app.state.identity, request, response)
-    if session is None:
-        raise HTTPException(401, "Sign in to continue.")
-    return session
-
-
-def require_member_account(connection, session, *, client_only=False):
-    account = read_account(connection, session)
-    if not account or account.access != "ready" or account.role == "admin":
-        raise HTTPException(403, "Case access is unavailable for this account.")
-    if client_only and account.role != "client":
-        raise HTTPException(403, "Only clients can post a matter.")
 
 
 class PostedMatter(BaseModel):
@@ -149,3 +164,52 @@ def matter_detail(reference: str, request: Request, response: Response) -> Matte
         member = connection.execute("SELECT member_role FROM case_members WHERE case_id=%s AND user_id=%s",
                                     (matter["id"], session.user.id)).fetchone()
         return MatterDetail(**matter, memberRole=member["member_role"], timeline=timeline)
+
+
+def membership(connection, case_id, user_id):
+    return connection.execute("SELECT member_role FROM case_members WHERE case_id=%s AND user_id=%s",
+                              (case_id,user_id)).fetchone()["member_role"]
+
+
+@router.put("/{reference}")
+def edit_matter(reference:str, matter:MatterInput, request:Request, response:Response) -> dict:
+    with member_transaction(request,response) as (connection,user_id):
+        case_id=member_case(connection,reference,lock=True)
+        if membership(connection,case_id,user_id) != "client":
+            raise HTTPException(403,"Only the posting client can edit the matter.")
+        status=connection.execute("SELECT status FROM cases WHERE id=%s",(case_id,)).fetchone()["status"]
+        if status not in ("draft","open"):
+            raise HTTPException(409,"Matter details are locked once proposals arrive.")
+        connection.execute("UPDATE cases SET title=%s,category=%s,city=%s,assistance_type=%s,urgency=%s,"
+                           "description=%s,existing_case_number=%s,updated_at=now() WHERE id=%s",
+                           (matter.title,matter.category,matter.city,matter.assistanceType,matter.urgency,
+                            matter.description,matter.existingCaseNumber,case_id))
+        return {"refId":reference}
+
+
+class StatusChange(BaseModel):
+    status: Literal["open", "active", "on_hold", "closed", "cancelled"]
+
+
+@router.put("/{reference}/status")
+def change_status(reference: str, change: StatusChange, request: Request, response: Response) -> StatusChange:
+    transitions = {"draft":{"open","cancelled"}, "open":{"cancelled"}, "in_review":{"cancelled"},
+                   "engaged":{"active","on_hold","cancelled"}, "on_hold":{"active","cancelled"},
+                   "active":{"closed","on_hold","cancelled"}}
+    with member_transaction(request,response) as (connection,user_id):
+        case_id = member_case(connection,reference,lock=True)
+        role = membership(connection,case_id,user_id)
+        if role == "observer" or (change.status in ("active","closed","on_hold") and role != "advocate"):
+            raise HTTPException(403,"Only the engaged advocate can manage work on this matter.")
+        current = connection.execute("SELECT status FROM cases WHERE id=%s",(case_id,)).fetchone()["status"]
+        if current == change.status:
+            return change
+        if change.status not in transitions.get(current,set()):
+            raise HTTPException(409,"This status change is unavailable.")
+        action = {"closed":"case_completed","open":"job_posted"}.get(change.status,"case_"+change.status)
+        connection.execute("UPDATE cases SET status=%s,updated_at=now() WHERE id=%s",(change.status,case_id))
+        record_activity(connection,case_id,user_id,action,"Matter "+change.status.replace("_"," "))
+        connection.execute("INSERT INTO audit_logs(entity_id,entity_type,action,actor_user_id) VALUES(%s,'case',%s,%s)",
+                           (str(case_id),action,user_id))
+        connection.execute("INSERT INTO events(case_id,name,user_id) VALUES(%s,%s,%s)",(case_id,action,user_id))
+        return change

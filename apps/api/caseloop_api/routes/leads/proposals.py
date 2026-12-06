@@ -1,5 +1,4 @@
-from contextlib import contextmanager
-from decimal import Decimal
+﻿from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID, uuid5
 
@@ -8,19 +7,9 @@ from psycopg.errors import CheckViolation, InsufficientPrivilege, UniqueViolatio
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from .database import with_rls
-from .files import member_case
-from .matters import require_member_account, require_session
+from ...auth.permissions import member_case, member_transaction
 
 router = APIRouter(prefix="/v1", tags=["matching"])
-
-
-@contextmanager
-def member_transaction(request, response):
-    session = require_session(request, response)
-    with with_rls(request.app.state.database, session.user.id) as connection:
-        require_member_account(connection, session)
-        yield connection, session.user.id
 
 
 @router.get("/jobs")

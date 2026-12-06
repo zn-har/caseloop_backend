@@ -1,34 +1,16 @@
-import os
-from functools import lru_cache
-from typing import Annotated
+﻿from typing import Annotated
 from uuid import UUID, uuid5
 
-import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from .database import with_rls
-from .matters import require_member_account, require_session
+from ...auth.auth import require_session
+from ...auth.permissions import member_case, require_member_account
+from ...core.database import with_rls
+from ...core.storage import CASE_QUOTA_BYTES, MAX_FILE_BYTES, SIGNED_URL_SECONDS, storage_bucket, storage_client
 
 router = APIRouter(prefix="/v1/cases/{reference}/files", tags=["case files"])
-MAX_FILE_BYTES = 10 * 1024 * 1024
-CASE_QUOTA_BYTES = 100 * 1024 * 1024
-SIGNED_URL_SECONDS = 300
-
-
-@lru_cache
-def storage_client():
-    return boto3.client("s3", region_name="ap-south-1", endpoint_url=os.getenv("CASELOOP_STORAGE_ENDPOINT"),
-                        config=Config(signature_version="s3v4", retries={"max_attempts": 2}))
-
-
-def storage_bucket():
-    bucket = os.getenv("CASELOOP_STORAGE_BUCKET")
-    if not bucket:
-        raise HTTPException(503, "Document storage is unavailable.")
-    return bucket
 
 
 class FileInput(BaseModel):
@@ -44,14 +26,6 @@ class CaseFile(FileInput):
 class UploadTicket(BaseModel):
     id: UUID
     url: str
-
-
-def member_case(connection, reference, *, lock=False):
-    query = "SELECT id FROM cases WHERE ref_id = %s"
-    case = connection.execute(query + (" FOR UPDATE" if lock else ""), (reference,)).fetchone()
-    if not case:
-        raise HTTPException(404, "Matter unavailable.")
-    return case["id"]
 
 
 @router.get("")

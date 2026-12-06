@@ -1,4 +1,4 @@
-import os
+﻿import os
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -8,8 +8,9 @@ import requests
 from fastapi.testclient import TestClient
 from moto import mock_aws
 
-from caseloop_api import files, matters
-from caseloop_api.identity import IdentitySession
+from caseloop_api.auth import auth
+from caseloop_api.auth.auth import IdentitySession
+from caseloop_api.core import storage
 from caseloop_api.main import app
 
 
@@ -23,20 +24,20 @@ def marketplace(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     with psycopg.connect(owner_url, autocommit=True) as owner, mock_aws(), TestClient(app) as browser:
-        files.storage_client.cache_clear()
-        files.storage_client().create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint":"ap-south-1"})
+        storage.storage_client.cache_clear()
+        storage.storage_client().create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint":"ap-south-1"})
         for label, user_id in accounts.items():
             role = "client" if label == "stranger" else label
             owner.execute("INSERT INTO users(id,email,name,role,email_verified) VALUES(%s,%s,%s,%s,true)",
                           (user_id, f"{user_id}@example.test", label, role))
 
-        def session(identity, request, response):
+        def session(request):
             label = request.headers.get("x-fixture-account")
             if label not in accounts:
                 return None
             return IdentitySession.model_validate({"user":{"id":accounts[label]}})
 
-        monkeypatch.setattr(matters, "get_identity_session", session)
+        monkeypatch.setattr(auth, "get_identity_session", session)
 
         def act(label, method, path, body=None, key=None):
             headers = {"x-fixture-account":label, "Idempotency-Key":str(key or uuid4())}
@@ -49,7 +50,7 @@ def marketplace(monkeypatch):
             owner.execute("DELETE FROM events WHERE user_id=ANY(%s)", (ids,))
             owner.execute("DELETE FROM cases WHERE client_id=ANY(%s)", (ids,))
             owner.execute("DELETE FROM users WHERE id=ANY(%s)", (ids,))
-            files.storage_client.cache_clear()
+            storage.storage_client.cache_clear()
 
 
 def test_client_engages_a_verified_advocate_and_only_members_can_collaborate(marketplace):

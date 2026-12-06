@@ -1,23 +1,17 @@
-from typing import Literal
+﻿from typing import Literal
 from uuid import UUID, uuid5
 
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .account import read_account
-from .database import with_rls
-from .files import MAX_FILE_BYTES, SIGNED_URL_SECONDS, storage_bucket, storage_client
-from .matters import Category, City, require_session
-from .people import require_admin
+from ...auth.auth import require_session
+from ...auth.permissions import require_admin, require_lawyer
+from ...core.database import with_rls
+from ...core.storage import MAX_FILE_BYTES, SIGNED_URL_SECONDS, storage_bucket, storage_client
+from ...core.vocabularies import Category, City
 
 router = APIRouter(prefix="/v1", tags=["advocate verification"])
-
-
-def require_lawyer(connection, session):
-    account = read_account(connection, session)
-    if not account or account.role != "lawyer" or account.access != "ready":
-        raise HTTPException(403, "Sign in with a verified lawyer session.")
 
 
 def review_record(connection, lawyer_id):

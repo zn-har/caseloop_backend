@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 
 import { appPool, closePools, withOwner, withRls, type Tx } from '../src/db/client.js';
 import * as t from '../src/db/schema.js';
-import {prepareHearingReminders,deliverHearingReminder} from '../src/reminders.js';
+import {prepareHearingReminders,deliverHearingReminder} from '../src/reminders/reminders.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 

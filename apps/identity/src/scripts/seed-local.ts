@@ -1,20 +1,11 @@
-// Local-only sample data: test clients, advocates and cases in every stage.
-//
-// Accounts are created through Better Auth (real password hashes, consent
-// records). Case activity runs through withRls() as the acting user, so the
-// same RLS policies and triggers as the API decide membership and status.
-// Re-running deletes the previous seed accounts (@caseloop.test) first.
+﻿// Local sample actors and cases. Case activity goes through the normal RLS policies.
+import { randomUUID } from 'node:crypto';
+import { eq, inArray, like, sql } from 'drizzle-orm';
 
-import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, inArray, like, sql } from 'drizzle-orm';
-
-import { signupConsent } from './auth.js';
-import { closePools, withOwner, withRls, type AppUser, type Tx } from './db/client.js';
-import * as t from './db/schema.js';
-import { createLocalAuth, localWebOrigin } from './local-auth.js';
+import { closePools, withOwner, withRls, type AppUser, type Tx } from '../db/client.js';
+import * as t from '../db/schema.js';
 
 const seedDomain = '@caseloop.test';
-const seedPassword = 'caseloop-test-2026';
 
 type SeedAccount = { key: string; name: string; role: 'client' | 'lawyer' };
 
@@ -52,11 +43,13 @@ function emailFor(key: string) {
 }
 
 function guardLocalOnly() {
-  if (process.env.NODE_ENV === 'production' || process.env.CASELOOP_LOCAL_AUTH !== '1') {
-    throw new Error('Set CASELOOP_LOCAL_AUTH=1 outside production to seed local sample data.');
+  if (process.env.NODE_ENV === 'production' || process.env.CASELOOP_DEMO_MODE !== '1') {
+    throw new Error('Set CASELOOP_DEMO_MODE=1 outside production to seed local sample data.');
   }
-  // Only password hashing runs here; no cookie or link signed with it is used.
-  process.env.BETTER_AUTH_SECRET ??= randomBytes(32).toString('hex');
+  const url = new URL(process.env.DATABASE_URL ?? 'postgres://localhost/caseloop');
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('Demo fixtures require a loopback database.');
+  }
 }
 
 // Seed bookkeeping and the admin/email stand-ins below are not actions any app
@@ -74,23 +67,21 @@ async function removePreviousSeed() {
 }
 
 async function createAccounts(): Promise<Record<string, AppUser>> {
-  const auth = createLocalAuth();
-  const people: Record<string, AppUser> = {};
-  for (const account of seedAccounts) {
-    const { user } = await signupConsent.run(true, () => auth.api.signUpEmail({
-      body: {
-        email: emailFor(account.key), name: account.name, password: seedPassword, role: account.role,
-        callbackURL: new URL('/?verified=1', localWebOrigin).toString(),
-      },
-    }));
-    // Stands in for opening the verification link. Better Auth returns a
-    // placeholder user for an existing email, so confirm the row is real.
-    const verified = await withOwner((tx) => tx.update(t.users).set({ emailVerified: true })
-      .where(and(eq(t.users.id, user.id), eq(t.users.email, emailFor(account.key)))).returning({ id: t.users.id }));
-    if (!verified.length) throw new Error(`Could not create ${emailFor(account.key)}.`);
-    people[account.key] = { id: user.id, role: account.role };
-  }
-  return people;
+  const demoIds: Record<string, string> = {
+    client: 'a5e10000-0000-4000-8000-000000000001',
+    lawyer: 'a5e10000-0000-4000-8000-000000000002',
+  };
+  return withOwner(async (tx) => {
+    const people: Record<string, AppUser> = {};
+    for (const account of seedAccounts) {
+      const id = demoIds[account.key] ?? randomUUID();
+      await tx.insert(t.users).values({
+        id, name: account.name, email: emailFor(account.key), role: account.role, emailVerified: true,
+      });
+      people[account.key] = { id, role: account.role };
+    }
+    return people;
+  });
 }
 
 async function addAdvocateProfiles(people: Record<string, AppUser>) {
@@ -149,7 +140,7 @@ async function acceptProposal(client: AppUser, caseId: string, proposalId: strin
 }
 
 async function sendMessage(sender: AppUser, caseId: string, body: string, minutesAgo: number) {
-  // Envelope storage per ARCHITECTURE-MVP §4 — never a plaintext column.
+  // Envelope storage per ARCHITECTURE-MVP Â§4 â€” never a plaintext column.
   const envelope = { version: 1, algorithm: 'plain', payload: Buffer.from(body).toString('base64') };
   const createdAt = new Date(Date.now() - minutesAgo * 60_000);
   await withRls(sender, (tx) => tx.insert(t.messages).values({ id: randomUUID(), caseId, senderId: sender.id, envelope, createdAt }));
@@ -180,7 +171,7 @@ async function seedCases(people: Record<string, AppUser>) {
     15000, 'One week', [{ label: 'On engagement', amount: '7500.00' }, { label: 'On final letter', amount: '7500.00' }]);
   await sendProposal(lawyer2, lease, 'Review the lease and attend one negotiation meeting.', 22000, 'Two weeks');
   await acceptProposal(client, lease, accepted);
-  await sendMessage(client, lease, 'Hello, I have uploaded nothing yet — should I send the old lease too?', 180);
+  await sendMessage(client, lease, 'Hello, I have uploaded nothing yet â€” should I send the old lease too?', 180);
   await sendMessage(lawyer, lease, 'Yes please, the 2021 lease and the landlord\'s letter. I will compare the clauses.', 150);
   await sendMessage(client, lease, 'Will do this evening. The landlord wants an answer by Friday.', 30);
   await schedule(lawyer, lease, 'task', 'Upload previous lease and landlord letter', 1, client.id);
@@ -199,14 +190,14 @@ async function seedCases(people: Record<string, AppUser>) {
     [{ label: 'Legal notice', amount: '10000.00' }, { label: 'On filing', amount: '35000.00' }]);
   await sendProposal(lawyer2, tenancy, 'Legal notice and representation through first hearing.', 38000, 'Four months');
 
-  // Freshly posted, no proposals yet — visible to verified advocates under Open matters.
+  // Freshly posted, no proposals yet â€” visible to verified advocates under Open matters.
   await postMatter(client, {
     title: 'Consumer complaint against builder', category: 'Civil Law', city: 'Mumbai',
     assistanceType: 'Legal Consultation', urgency: 'low',
     description: 'Possession of my flat is delayed by two years. I want advice on filing before the consumer commission or MahaRERA.',
   });
 
-  // Another client's matter — Asha must never see it.
+  // Another client's matter â€” Asha must never see it.
   await postMatter(client2, {
     title: 'Mutual consent divorce', category: 'Family Law', city: 'Delhi',
     assistanceType: 'Court Representation', urgency: 'medium',
@@ -220,7 +211,7 @@ async function seedLocalData() {
   const people = await createAccounts();
   await addAdvocateProfiles(people);
   await seedCases(people);
-  console.log(`Seeded local sample data. Password for every account: ${seedPassword}`);
+  console.log('Seeded local demo workspaces.');
   for (const account of seedAccounts) console.log(`  ${account.role.padEnd(6)} ${emailFor(account.key).padEnd(22)} ${account.name}`);
 }
 

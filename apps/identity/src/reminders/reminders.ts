@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { withService } from './db/client.js';
+import { withService } from '../db/client.js';
 
 export async function prepareHearingReminders(caseId?: string) {
   return withService(async tx => {

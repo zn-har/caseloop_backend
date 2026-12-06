@@ -1,39 +1,32 @@
-import os
+﻿import os
 from contextlib import asynccontextmanager
 
-import httpx
+from psycopg.conninfo import conninfo_to_dict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-
-from . import account, activity, cases, files, identity, matching, matters, people, verification, workspace
 from psycopg_pool import PoolTimeout
-from .database import create_pool
+
+from .core.database import create_pool
+from .routes import api_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with create_pool() as database, httpx.Client(
-        base_url=os.environ.get("CASELOOP_IDENTITY_ORIGIN", "http://127.0.0.1:4001"),
-        cookies=identity.DiscardCookies(),
-        timeout=5,
-        trust_env=False,
-    ) as identity_client:
+    with create_pool() as database:
+        settings = conninfo_to_dict(database.conninfo)
+        requested = os.environ.get("CASELOOP_DEMO_MODE") == "1"
+        if requested and os.environ.get("NODE_ENV") == "production":
+            raise ValueError("Demo mode is for local development.")
+        local_database = settings.get("host") in {"localhost", "127.0.0.1", "::1"}
+        if requested and (not local_database or settings.get("hostaddr")):
+            raise ValueError("Demo mode requires a loopback database.")
+        app.state.demo_enabled = requested
         app.state.database = database
-        app.state.identity = identity_client
         yield
 
 
 app = FastAPI(title="CaseLoop API", version="0.1.0", lifespan=lifespan)
-app.include_router(identity.router)
-app.include_router(account.router)
-app.include_router(cases.router)
-app.include_router(matters.router)
-app.include_router(people.router)
-app.include_router(files.router)
-app.include_router(verification.router)
-app.include_router(matching.router)
-app.include_router(workspace.router)
-app.include_router(activity.router)
+app.include_router(api_router)
 
 
 @app.exception_handler(PoolTimeout)
@@ -48,11 +41,6 @@ async def protect_versioned_responses(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
     return response
-
-
-@app.exception_handler(identity.IdentityUnavailable)
-def identity_unavailable(request: Request, error: identity.IdentityUnavailable):
-    return JSONResponse({"error": "auth_unavailable"}, status_code=503)
 
 
 @app.get("/healthz", tags=["health"])
