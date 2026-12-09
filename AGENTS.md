@@ -1,4 +1,4 @@
-﻿# CaseLoop — working agreement
+# CaseLoop — working agreement
 
 ## Commits
 
@@ -38,10 +38,15 @@ Upgrade only on measured triggers, not anticipation.
 ## Repository map
 
 ```
-apps/api   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI.
-  caseloop_api/auth/    Local demo actor lookup and permission checks.
-  caseloop_api/routes/  Product routers grouped into leads, cases, and operations.
-  caseloop_api/core/    Database, file storage, timeline, vocabularies.
+apps   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI.
+  caseloop_api/main.py           FastAPI entry point and application setup.
+  caseloop_api/routes/v1/router.py  Registers product endpoints under /v1.
+  caseloop_api/routes/v1/endpoints/ Product routers by feature.
+  caseloop_api/schemas/         Pydantic request and response models by feature.
+  caseloop_api/auth/            Local demo actor lookup and permission checks.
+  caseloop_api/db/              Connection pool and row-level security transactions.
+  caseloop_api/integrations/    Object storage client.
+  caseloop_api/core/            Timeline helpers and shared vocabularies.
 apps/identity  Node 24. Drizzle schema, migrations, and reminder jobs.
   src/db/         Schema, database access, migrations runner, RLS policies.
   src/mail/       Email delivery.

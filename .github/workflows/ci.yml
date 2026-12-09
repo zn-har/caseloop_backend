@@ -50,7 +50,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install uv
       - run: npm ci
-      - run: uv sync --project apps/api --locked
+      - run: uv sync --project apps --locked
       - run: npm run db:migrate -w apps/identity
       - run: npm test
 
