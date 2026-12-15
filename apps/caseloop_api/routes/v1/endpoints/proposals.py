@@ -1,47 +1,14 @@
-from typing import Annotated
-from uuid import UUID, uuid5
+"""Proposals: an asked advocate's terms, and the client's decision on them.
+Advocates send proposals in reply to a direct request (see requests.py)."""
+from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response
-from psycopg.errors import CheckViolation, InsufficientPrivilege, UniqueViolation
-from psycopg.types.json import Jsonb
+from fastapi import APIRouter, HTTPException, Request, Response
+from psycopg.errors import CheckViolation
 
 from ....auth.permissions import member_case, member_transaction
-from ....schemas.proposals import Offer, ProposalDecision
+from ....schemas.proposals import ProposalDecision
 
 router = APIRouter(tags=["matching"])
-
-
-@router.get("/jobs")
-def open_jobs(request: Request, response: Response) -> list[dict]:
-    with member_transaction(request, response) as (connection, user_id):
-        return connection.execute(
-            "SELECT j.*, p.status AS proposal_status FROM app.open_jobs j LEFT JOIN proposals p "
-            "ON p.case_id=j.id AND p.lawyer_id=%s ORDER BY ref_id DESC", (user_id,),
-        ).fetchall()
-
-
-@router.post("/jobs/{case_id}/proposals")
-def propose(case_id: UUID, offer: Offer, request: Request, response: Response,
-            idempotency_key: Annotated[UUID, Header()]) -> dict:
-    with member_transaction(request, response) as (connection, lawyer_id):
-        proposal_id = uuid5(lawyer_id, f"proposal/{case_id}/{idempotency_key}")
-        fees = int(offer.fees * 100)
-        terms = [term.model_dump(mode="json") for term in offer.feeSchedule]
-        prior = connection.execute("SELECT scope,fees_paise,timeline,fee_schedule FROM proposals WHERE id=%s",
-                                   (proposal_id,)).fetchone()
-        if prior:
-            if tuple(prior.values()) != (offer.scope, fees, offer.timeline, terms):
-                raise HTTPException(409, "Submission details changed.")
-            return {"id": proposal_id}
-        if not connection.execute("SELECT id FROM app.open_jobs WHERE id=%s", (case_id,)).fetchone():
-            raise HTTPException(404, "Job unavailable.")
-        try:
-            connection.execute("INSERT INTO proposals(id,case_id,lawyer_id,scope,fees_paise,timeline,fee_schedule) "
-                               "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                               (proposal_id, case_id, lawyer_id, offer.scope, fees, offer.timeline, Jsonb(terms)))
-        except (UniqueViolation, CheckViolation, InsufficientPrivilege) as error:
-            raise HTTPException(409, "A proposal already exists or the job is no longer open.") from error
-        return {"id": proposal_id}
 
 
 @router.get("/cases/{reference}/proposals")

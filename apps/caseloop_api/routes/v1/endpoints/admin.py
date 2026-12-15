@@ -42,7 +42,7 @@ def update_access(account_id: UUID, access: AccountAccess, request: Request, res
 @router.get("/funnel")
 def funnel(request: Request, response: Response) -> dict[str,int]:
     session = require_session(request, response)
-    stages = ("job_posted", "proposal_sent", "proposal_accepted", "case_completed")
+    stages = ("job_posted", "request_sent", "proposal_sent", "proposal_accepted", "case_completed")
     with with_rls(request.app.state.database, session.user.id) as connection:
         require_admin(connection, session)
         rows = connection.execute("SELECT name,count(DISTINCT case_id) AS cases FROM events "

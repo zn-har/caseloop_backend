@@ -153,7 +153,11 @@ def change_status(reference: str, change: StatusChange, request: Request, respon
     with member_transaction(request,response) as (connection,user_id):
         case_id = member_case(connection,reference,lock=True)
         role = membership(connection,case_id,user_id)
-        if role == "observer" or (change.status in ("active","closed","on_hold") and role != "advocate"):
+        # The matter belongs to the client: only they can open or cancel it. The
+        # advocate runs the work, so only they move it between active, on hold and closed.
+        if change.status in ("open","cancelled") and role != "client":
+            raise HTTPException(403,"Only the client who posted this matter can open or cancel it.")
+        if change.status in ("active","closed","on_hold") and role != "advocate":
             raise HTTPException(403,"Only the engaged advocate can manage work on this matter.")
         current = connection.execute("SELECT status FROM cases WHERE id=%s",(case_id,)).fetchone()["status"]
         if current == change.status:

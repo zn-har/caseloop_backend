@@ -122,6 +122,16 @@ async function recordActivity(tx: Tx, caseId: string, actorId: string, action: s
   await tx.insert(t.auditLogs).values({ entityId: caseId, entityType: 'case', actorUserId: actorId, action });
 }
 
+// Matters reach advocates only by a client's direct request.
+async function requestAdvocate(client: AppUser, caseId: string, lawyer: AppUser, note: string | null = null) {
+  const expiresAt = new Date(Date.now() + 72 * 3_600_000);
+  await withRls(client, async (tx) => {
+    await tx.insert(t.engagementRequests).values({ id: randomUUID(), caseId, lawyerId: lawyer.id, note, expiresAt });
+    await tx.execute(sql`UPDATE cases SET status='in_review' WHERE id=${caseId} AND status='open'`);
+    await recordActivity(tx, caseId, client.id, 'request_sent', 'Request sent to an advocate');
+  });
+}
+
 async function sendProposal(lawyer: AppUser, caseId: string, scope: string, feesRupees: number, timeline: string,
   feeSchedule: { label: string; amount: string }[] = []): Promise<string> {
   const proposalId = randomUUID();
@@ -167,6 +177,8 @@ async function seedCases(people: Record<string, AppUser>) {
     assistanceType: 'Contract Review', urgency: 'medium',
     description: 'My shop lease in Andheri ends next month. The landlord sent renewal terms with a 30% rent increase and a new lock-in clause. Opposing party: landlord, Mr. D. Kapoor.',
   });
+  await requestAdvocate(client, lease, lawyer);
+  await requestAdvocate(client, lease, lawyer2);
   const accepted = await sendProposal(lawyer, lease, 'Review the renewal deed, flag unfair clauses and draft a counter-proposal letter.',
     15000, 'One week', [{ label: 'On engagement', amount: '7500.00' }, { label: 'On final letter', amount: '7500.00' }]);
   await sendProposal(lawyer2, lease, 'Review the lease and attend one negotiation meeting.', 22000, 'Two weeks');
@@ -186,16 +198,19 @@ async function seedCases(people: Record<string, AppUser>) {
     assistanceType: 'Court Representation', urgency: 'high',
     description: 'My tenant in Powai stopped paying rent four months ago and will not vacate after notice. Opposing party: tenant, Mr. S. Verma.',
   });
+  await requestAdvocate(client, tenancy, lawyer);
+  await requestAdvocate(client, tenancy, lawyer2);
   await sendProposal(lawyer, tenancy, 'Send legal notice and file an eviction suit before the Small Causes Court.', 45000, 'Three to six months',
     [{ label: 'Legal notice', amount: '10000.00' }, { label: 'On filing', amount: '35000.00' }]);
   await sendProposal(lawyer2, tenancy, 'Legal notice and representation through first hearing.', 38000, 'Four months');
 
-  // Freshly posted, no proposals yet â€” visible to verified advocates under Open matters.
-  await postMatter(client, {
+  // A request waiting on the demo advocate's reply, shown in their Requests inbox.
+  const builder = await postMatter(client, {
     title: 'Consumer complaint against builder', category: 'Civil Law', city: 'Mumbai',
     assistanceType: 'Legal Consultation', urgency: 'low',
     description: 'Possession of my flat is delayed by two years. I want advice on filing before the consumer commission or MahaRERA.',
   });
+  await requestAdvocate(client, builder, lawyer, 'You were recommended for builder delays. Could you advise on the right forum?');
 
   // Another client's matter â€” Asha must never see it.
   await postMatter(client2, {

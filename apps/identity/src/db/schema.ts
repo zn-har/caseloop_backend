@@ -77,6 +77,9 @@ export const users = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    // Password lockout: repeated wrong passwords pause sign-in for this account.
+    failedLoginCount: integer('failed_login_count').notNull().default(0),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
   },
   (t) => [uniqueIndex('users_email_key').on(t.email)],
 );
@@ -127,6 +130,8 @@ export const twoFactors = pgTable('two_factors', {
   verified: boolean('verified').notNull().default(true),
   failedVerificationCount: integer('failed_verification_count').notNull().default(0),
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  // Last accepted 30-second TOTP step, so an intercepted code cannot be replayed.
+  lastUsedStep: integer('last_used_step'),
 }, (table) => [uniqueIndex('two_factors_user_id_key').on(table.userId)]);
 
 // Email verification / password-reset tokens (transport-agnostic).
@@ -137,6 +142,8 @@ export const verifications = pgTable(
     identifier: text('identifier').notNull(), // email or user id
     token: text('token').notNull(),
     kind: text('kind'),
+    // Single-use context for the token, e.g. the SSO nonce and PKCE verifier.
+    payload: jsonb('payload'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -229,6 +236,26 @@ export const caseMembers = pgTable(
     index('case_members_user_id_idx').on(t.userId),
   ],
 );
+
+// A client's direct request asking one advocate to take on a matter.
+// Status records only what the proposals table cannot: requested, declined
+// (by the advocate), withdrawn (by the client), closed (another advocate was
+// engaged). "Proposal sent" is derived from proposals, never stored twice.
+// A request with no reply lapses at expires_at; that is derived too.
+export const engagementRequests = pgTable('engagement_requests', {
+  id: uuid('id').primaryKey(),
+  caseId: uuid('case_id').notNull().references(() => cases.id, { onDelete: 'cascade' }),
+  lawyerId: uuid('lawyer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  note: text('note'),
+  status: text('status').notNull().default('requested'),
+  declineReason: text('decline_reason'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+}, t => [
+  uniqueIndex('engagement_request_case_lawyer').on(t.caseId, t.lawyerId),
+  index('engagement_request_lawyer_idx').on(t.lawyerId),
+]);
 
 export const proposals = pgTable('proposals', {
   id: uuid('id').primaryKey(),

@@ -59,3 +59,125 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ── The whole backend in containers: docker compose --profile app up ──────
+  # Local development only. Demo mode stays on (no real sign-in exists yet) and
+  # reaches Postgres through a loopback relay; see infra/loopback-relay.sh.
+
+  # Local S3 stand-in for case files and verification proof. MinIO cannot be
+  # pulled from every network, so the app profile uses Adobe S3Mock instead.
+  s3mock:
+    image: adobe/s3mock:latest
+    profiles: ["app"]
+    container_name: caseloop-s3mock
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: caseloop-documents
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /data
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/s3mock:/data
+
+  # One-shot: schema, policies and the app role. The API waits for it.
+  migrate:
+    build:
+      context: ..
+      dockerfile: infra/node.Dockerfile
+    image: caseloop-node:local
+    profiles: ["app"]
+    environment:
+      DATABASE_URL: postgres://caseloop:caseloop@127.0.0.1:5432/caseloop
+      DATABASE_APP_URL: postgres://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
+      CASELOOP_LOOPBACK_RELAY: 5432=postgres:5432
+    command: ["npm", "run", "db:migrate", "-w", "apps/identity"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+    image: caseloop-api:local
+    profiles: ["app"]
+    container_name: caseloop-api
+    environment:
+      DATABASE_APP_URL: postgresql://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
+      REDIS_URL: redis://redis:6379/0
+      DEV: ${DEV:-TRUE}
+      # Signed URLs must name a host the browser can reach; the relay makes the
+      # same address work from inside the container.
+      CASELOOP_STORAGE_ENDPOINT: http://localhost:9090
+      CASELOOP_STORAGE_BUCKET: caseloop-documents
+      AWS_ACCESS_KEY_ID: caseloop-local
+      AWS_SECRET_ACCESS_KEY: caseloop-local
+      CASELOOP_LOOPBACK_RELAY: 5432=postgres:5432,9090=s3mock:9090
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      s3mock:
+        condition: service_started
+
+  # One-shot: a local certificate for Mailpit, created once. Mail delivery
+  # insists on TLS, and the worker trusts exactly this certificate.
+  mail-cert:
+    image: caseloop-node:local
+    profiles: ["app"]
+    user: root
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        test -f /certs/cert.pem || openssl req -x509 -newkey rsa:2048 -nodes -days 825
+        -subj /CN=mailpit -addext subjectAltName=DNS:mailpit
+        -keyout /certs/key.pem -out /certs/cert.pem && chmod 644 /certs/*.pem
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Catches every email the backend sends; read them at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["app"]
+    container_name: caseloop-mailpit
+    environment:
+      MP_SMTP_TLS_CERT: /certs/cert.pem
+      MP_SMTP_TLS_KEY: /certs/key.pem
+    ports:
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs:ro
+    depends_on:
+      mail-cert:
+        condition: service_completed_successfully
+
+  # Hearing reminders. Not demo code, so it talks to Postgres by service name.
+  worker:
+    image: caseloop-node:local
+    profiles: ["app"]
+    container_name: caseloop-worker
+    environment:
+      DATABASE_URL: postgres://caseloop:caseloop@postgres:5432/caseloop
+      DATABASE_APP_URL: postgres://caseloop_app:caseloop_app@postgres:5432/caseloop
+      REDIS_HOST: redis
+      CASELOOP_WEB_ORIGIN: http://localhost:3000
+      CASELOOP_SMTP_HOST: mailpit
+      CASELOOP_SMTP_PORT: "1025"
+      CASELOOP_MAIL_FROM: CaseLoop <reminders@caseloop.test>
+      NODE_EXTRA_CA_CERTS: /certs/cert.pem
+    volumes:
+      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs:ro
+    restart: unless-stopped
+    depends_on:
+      mailpit:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy

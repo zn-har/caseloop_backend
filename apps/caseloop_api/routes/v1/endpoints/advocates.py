@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from ....auth.auth import require_session
 from ....auth.permissions import require_member_account
@@ -11,14 +11,16 @@ router = APIRouter(tags=["people"])
 
 
 @router.get("/advocates")
-def directory(request: Request, response: Response, city: str = "", specialisation: str = "") -> list[Advocate]:
+def directory(request: Request, response: Response, city: str = "", specialisation: str = "",
+              min_experience: int = Query(0, ge=0, le=60)) -> list[Advocate]:
     session = require_session(request, response)
     with with_rls(request.app.state.database, session.user.id) as connection:
         require_member_account(connection, session)
         return connection.execute(
             "SELECT * FROM app.verified_advocates WHERE (%s = '' OR %s = ANY(cities)) "
-            "AND (%s = '' OR %s = ANY(specialisations)) ORDER BY name, id",
-            (city, city, specialisation, specialisation),
+            "AND (%s = '' OR %s = ANY(specialisations)) AND experience >= %s "
+            "ORDER BY experience DESC, name, id",
+            (city, city, specialisation, specialisation, min_experience),
         ).fetchall()
 
 

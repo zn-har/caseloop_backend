@@ -32,3 +32,16 @@ def with_rls(pool: ConnectionPool, user_id: UUID) -> Iterator[Connection]:
             (str(user_id),),
         )
         yield connection
+
+
+@contextmanager
+def with_service(pool: ConnectionPool) -> Iterator[Connection]:
+    """The server's elevated context (policies.sql: 'service').
+
+    Only auth uses it, for the steps that happen before anyone is signed in:
+    finding an account by email, reading a session cookie, and single-use tokens.
+    Never open it with anything a request supplied as the role.
+    """
+    with pool.connection() as connection, connection.transaction():
+        connection.execute("SELECT set_config('app.user_id', '', true), set_config('app.user_role', 'service', true)")
+        yield connection

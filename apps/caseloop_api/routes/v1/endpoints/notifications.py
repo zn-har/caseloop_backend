@@ -21,4 +21,11 @@ def notifications(request: Request, response: Response) -> dict:
             "SELECT c.ref_id,e.due_at FROM hearing_reminders r JOIN calendar_entries e ON e.id=r.entry_id "
             "JOIN cases c ON c.id=e.case_id WHERE e.due_at>now() ORDER BY e.due_at",
         ).fetchall()
-        return {"activity":updates,"unread":unread,"reminders":reminders}
+        # Asked advocates are not case members yet, so new leads cannot reach them
+        # through the matter's activity feed.
+        requests = connection.execute(
+            "SELECT request_id AS id,ref_id,title,expires_at FROM app.requested_matters "
+            "WHERE status='requested' AND proposal_id IS NULL AND expires_at>now() "
+            "AND case_status IN ('open','in_review') ORDER BY expires_at",
+        ).fetchall()
+        return {"activity":updates,"unread":unread,"reminders":reminders,"requests":requests}

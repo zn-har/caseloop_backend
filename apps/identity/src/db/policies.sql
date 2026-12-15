@@ -362,12 +362,108 @@ WHERE u.is_active AND u.email_verified AND u.role = 'lawyer'
   AND p.verification_status = 'verified' AND app.current_user_id() IS NOT NULL;
 GRANT SELECT ON app.verified_advocates TO caseloop_app;
 
-CREATE OR REPLACE VIEW app.open_jobs WITH (security_barrier=true) AS
-SELECT id, ref_id, title, category, city, assistance_type, urgency FROM public.cases
-WHERE status IN ('open','in_review') AND EXISTS (
-  SELECT 1 FROM app.verified_advocates WHERE id=app.current_user_id()
+-- ── Direct requests ─────────────────────────────────────────────────────────
+-- Matters are never listed publicly. A client asks specific advocates, and
+-- only those advocates may read the matter before one of them is engaged.
+
+CREATE OR REPLACE FUNCTION app.is_case_client(target_case_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM case_members cm
+    WHERE cm.case_id = target_case_id AND cm.user_id = app.current_user_id() AND cm.member_role = 'client'
+  )
+$$;
+
+DO $status$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'engagement_request_status_check') THEN
+    ALTER TABLE engagement_requests ADD CONSTRAINT engagement_request_status_check
+      CHECK (status IN ('requested', 'declined', 'withdrawn', 'closed'));
+  END IF;
+END
+$status$;
+
+ALTER TABLE engagement_requests ENABLE ROW LEVEL SECURITY;
+
+-- The client sees every request on their matter; an advocate sees only their own.
+-- An engaged advocate does not learn which colleagues were also asked.
+DROP POLICY IF EXISTS request_read ON engagement_requests;
+CREATE POLICY request_read ON engagement_requests FOR SELECT
+  USING (lawyer_id = app.current_user_id() OR app.is_case_client(case_id));
+
+DROP POLICY IF EXISTS request_send ON engagement_requests;
+CREATE POLICY request_send ON engagement_requests FOR INSERT WITH CHECK (
+  app.is_case_client(case_id) AND status = 'requested'
+  AND lawyer_id IN (SELECT id FROM app.verified_advocates)
 );
-GRANT SELECT ON app.open_jobs TO caseloop_app;
+
+-- Each party has exactly one move: the advocate declines, the client withdraws.
+DROP POLICY IF EXISTS request_decline ON engagement_requests;
+CREATE POLICY request_decline ON engagement_requests FOR UPDATE
+  USING (lawyer_id = app.current_user_id() AND status = 'requested')
+  WITH CHECK (lawyer_id = app.current_user_id() AND status = 'declined');
+
+DROP POLICY IF EXISTS request_withdraw ON engagement_requests;
+CREATE POLICY request_withdraw ON engagement_requests FOR UPDATE
+  USING (app.is_case_client(case_id) AND status = 'requested')
+  WITH CHECK (app.is_case_client(case_id) AND status = 'withdrawn');
+
+-- How busy each verified advocate is, as bare counts. Ranking needs this,
+-- but no reader may learn which matters an advocate is working on.
+CREATE OR REPLACE FUNCTION app.advocate_caseloads()
+RETURNS TABLE (lawyer_id uuid, active_cases int, waiting_requests int)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT a.id,
+    (SELECT count(*) FROM public.case_members m JOIN public.cases c ON c.id = m.case_id
+      WHERE m.user_id = a.id AND m.member_role = 'advocate' AND c.status IN ('engaged', 'active'))::int,
+    (SELECT count(*) FROM public.engagement_requests r
+      WHERE r.lawyer_id = a.id AND r.status = 'requested' AND r.expires_at > now()
+        AND NOT EXISTS (SELECT 1 FROM public.proposals p WHERE p.case_id = r.case_id AND p.lawyer_id = r.lawyer_id))::int
+  FROM app.verified_advocates a
+$$;
+
+-- An advocate's inbox. The description and client reference are readable only
+-- while the request is live: once it lapses, is declined, withdrawn or closed,
+-- the advocate keeps the headline but loses the privileged details.
+-- The client's name stays visible so the advocate can run a conflict check.
+CREATE OR REPLACE VIEW app.requested_matters WITH (security_barrier = true) AS
+SELECT r.id AS request_id, r.case_id, c.ref_id, c.title, c.category, c.city, c.assistance_type, c.urgency,
+       CASE WHEN live.is_live THEN c.description END AS description,
+       CASE WHEN live.is_live THEN c.existing_case_number END AS existing_case_number,
+       u.name AS client_name, r.note, r.status, r.decline_reason, r.created_at, r.expires_at, r.responded_at,
+       p.id AS proposal_id, p.status AS proposal_status, c.status AS case_status, live.is_live
+FROM public.engagement_requests r
+JOIN public.cases c ON c.id = r.case_id
+JOIN public.users u ON u.id = c.client_id
+LEFT JOIN public.proposals p ON p.case_id = r.case_id AND p.lawyer_id = r.lawyer_id
+-- Live means: still choosing (or this advocate was hired), and either terms are
+-- awaiting the client's decision or the request has not lapsed unanswered.
+CROSS JOIN LATERAL (SELECT r.status = 'requested' AND (
+  p.status = 'accepted'
+  OR (c.status IN ('open', 'in_review')
+      AND (p.status = 'submitted' OR (p.id IS NULL AND r.expires_at > now())))
+) AS is_live) live
+WHERE r.lawyer_id = app.current_user_id()
+  AND EXISTS (SELECT 1 FROM app.verified_advocates WHERE id = app.current_user_id());
+GRANT SELECT ON app.requested_matters TO caseloop_app;
+
+-- The client hears about a decline through the matter's own activity feed.
+CREATE OR REPLACE FUNCTION app.record_request_decline() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  INSERT INTO public.timeline_events(case_id, category, title, actor_user_id)
+  VALUES (NEW.case_id, 'request_declined', 'An advocate declined the request', NEW.lawyer_id);
+  INSERT INTO public.audit_logs(entity_id, entity_type, action, actor_user_id)
+  VALUES (NEW.id::text, 'engagement_request', 'request_declined', NEW.lawyer_id);
+  INSERT INTO public.events(case_id, user_id, name) VALUES (NEW.case_id, NEW.lawyer_id, 'request_declined');
+  UPDATE public.cases SET last_activity_at = now() WHERE id = NEW.case_id;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS record_request_decline ON engagement_requests;
+CREATE TRIGGER record_request_decline AFTER UPDATE OF status ON engagement_requests FOR EACH ROW
+WHEN (NEW.status = 'declined' AND OLD.status IS DISTINCT FROM NEW.status)
+EXECUTE FUNCTION app.record_request_decline();
 
 ALTER TABLE proposals ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS proposal_read ON proposals;
@@ -376,9 +472,15 @@ CREATE POLICY proposal_read ON proposals FOR SELECT USING (
     WHERE case_id=proposals.case_id AND user_id=app.current_user_id() AND member_role='client')
 );
 DROP POLICY IF EXISTS proposal_submit ON proposals;
+-- Only an advocate the client asked, on a live request, may send terms.
 CREATE POLICY proposal_submit ON proposals FOR INSERT WITH CHECK (
-  lawyer_id=app.current_user_id() AND status='submitted' AND case_id IN (SELECT id FROM app.open_jobs)
+  lawyer_id=app.current_user_id() AND status='submitted'
+  AND EXISTS (SELECT 1 FROM app.verified_advocates WHERE id=app.current_user_id())
+  AND EXISTS (SELECT 1 FROM engagement_requests r WHERE r.case_id=proposals.case_id
+              AND r.lawyer_id=app.current_user_id() AND r.status='requested' AND r.expires_at>now())
 );
+-- Retired with the public job board; matters now reach advocates only by request.
+DROP VIEW IF EXISTS app.open_jobs;
 DROP POLICY IF EXISTS proposal_decide ON proposals;
 CREATE POLICY proposal_decide ON proposals FOR UPDATE USING (
   EXISTS (SELECT 1 FROM case_members WHERE case_id=proposals.case_id
@@ -413,6 +515,9 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Job no longer open' USING ERRCODE='23514'; END IF;
   INSERT INTO public.case_members(case_id,user_id,member_role)
   VALUES(NEW.case_id,NEW.lawyer_id,'advocate');
+  -- The other advocates asked lose access to the matter's details at once.
+  UPDATE public.engagement_requests SET status='closed',responded_at=coalesce(responded_at,now())
+  WHERE case_id=NEW.case_id AND lawyer_id<>NEW.lawyer_id AND status='requested';
   RETURN NEW;
 END
 $$;

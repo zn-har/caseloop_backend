@@ -50,6 +50,20 @@
       "when": 1795982447593,
       "tag": "0006_hearing_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797106212639,
+      "tag": "0007_direct_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797170642567,
+      "tag": "0008_auth_security",
+      "breakpoints": true
     }
   ]
 }
