@@ -8,6 +8,7 @@ Rules that hold everywhere in this file:
 import base64
 import hashlib
 import secrets
+import time
 from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
@@ -18,7 +19,7 @@ from psycopg.errors import UniqueViolation
 
 from ....auth import email_code, sessions, supabase
 from ....auth.settings import secure_cookies, web_origin
-from ....auth.tokens import consume_token, issue_token
+from ....auth.tokens import consume_token, issue_token, restore_token
 from ....db.database import with_service
 from ....integrations.mail import send_mail_quietly
 from ....schemas.auth import (
@@ -40,6 +41,8 @@ PASSWORD_LOCKOUT = timedelta(minutes=15)
 TERMS_VERSION = PRIVACY_VERSION = "2026-12"
 
 CHECK_EMAIL = {"status": "check_email"}
+# Roughly what a Supabase password check takes, so an unknown email answers no faster than a wrong password.
+UNKNOWN_EMAIL_DELAY = 0.4
 
 
 def database(request: Request):
@@ -104,18 +107,28 @@ def audit(connection, user_id, action: str) -> None:
 @router.post("/sign-up", status_code=202)
 def sign_up(details: SignUp, request: Request, background: BackgroundTasks) -> dict:
     with database(request) as connection:
-        try:
-            with connection.transaction():
-                user_id = create_user(connection, request, email=details.email, name=details.name,
-                                      role=details.role, verified=False)
-                token = issue_token(connection, "email_verification", str(user_id))
-                audit(connection, user_id, "signed_up")
-                account_id = supabase.create_user(details.email, details.password)
-                connection.execute("INSERT INTO accounts(user_id, provider, provider_account_id) "
-                                   "VALUES (%s, 'supabase', %s)", (user_id, account_id))
-            background.add_task(send_mail_quietly, *verification_email(details.email, token))
-        except UniqueViolation:
-            background.add_task(send_mail_quietly, *already_registered_email(details.email))
+        taken = connection.execute("SELECT 1 FROM users WHERE email = %s", (details.email,)).fetchone()
+    if taken:
+        background.add_task(send_mail_quietly, *already_registered_email(details.email))
+        return CHECK_EMAIL
+    # Supabase is called with no database connection held, so a slow reply cannot starve the pool.
+    account_id = supabase.create_user(details.email, details.password)
+    try:
+        with database(request) as connection:
+            user_id = create_user(connection, request, email=details.email, name=details.name,
+                                  role=details.role, verified=False)
+            connection.execute("INSERT INTO accounts(user_id, provider, provider_account_id) "
+                               "VALUES (%s, 'supabase', %s)", (user_id, account_id))
+            token = issue_token(connection, "email_verification", str(user_id))
+            audit(connection, user_id, "signed_up")
+    except UniqueViolation:  # the same email registered a moment after the check above
+        supabase.delete_user(account_id)
+        background.add_task(send_mail_quietly, *already_registered_email(details.email))
+        return CHECK_EMAIL
+    except Exception:
+        supabase.delete_user(account_id)  # otherwise this email could never sign up again
+        raise
+    background.add_task(send_mail_quietly, *verification_email(details.email, token))
     # The same answer either way, so the form cannot be used to test who has an account.
     return CHECK_EMAIL
 
@@ -168,8 +181,12 @@ def sign_in(credentials: SignIn, request: Request, background: BackgroundTasks):
     if user and user["locked"]:
         raise HTTPException(429, "Too many attempts. Try again in 15 minutes, or reset your password.")
 
-    supabase_id = supabase.authenticate(credentials.email, credentials.password)
-    correct = user is not None and supabase_id == user["supabase_id"]
+    if user is None:
+        # No account: do not spend Supabase's shared per-IP rate limit on addresses we have never seen.
+        time.sleep(UNKNOWN_EMAIL_DELAY)
+        correct = False
+    else:
+        correct = supabase.authenticate(credentials.email, credentials.password) == user["supabase_id"]
     if not correct:
         if user:
             with database(request) as connection:
@@ -289,20 +306,26 @@ def forgot_password(entry: EmailOnly, request: Request, background: BackgroundTa
 def reset_password(entry: PasswordReset, request: Request) -> dict:
     with database(request) as connection:
         used = consume_token(connection, "password_reset", entry.token)
-        if used:
-            user_id = used[0]
-            managed = connection.execute("SELECT provider_account_id FROM accounts "
-                                         "WHERE user_id = %s AND provider = 'supabase'", (user_id,)).fetchone()
-            if not managed:
-                raise HTTPException(400, "This account has no Supabase login.")
-            supabase.update_password(managed["provider_account_id"], entry.password)
-            # The link proved control of the inbox; a reset also ends every other session.
-            connection.execute("UPDATE users SET email_verified = true, failed_login_count = 0, locked_until = NULL, "
-                               "updated_at = now() WHERE id = %s", (user_id,))
-            sessions.end_all_sessions(connection, user_id)
-            audit(connection, user_id, "password_reset")
+        managed = connection.execute("SELECT provider_account_id FROM accounts WHERE user_id = %s "
+                                     "AND provider = 'supabase'", (used[0],)).fetchone() if used else None
     if not used:
         raise HTTPException(400, "This link has expired or was already used. Ask for a new one.")
+    if not managed:
+        raise HTTPException(400, "This account has no Supabase login.")
+    user_id = used[0]
+    try:
+        supabase.update_password(managed["provider_account_id"], entry.password)
+    except Exception:
+        # Supabase is down, not the link's fault: let the person try the same link again.
+        with database(request) as connection:
+            restore_token(connection, "password_reset", entry.token)
+        raise
+    with database(request) as connection:
+        # The link proved control of the inbox; a reset also ends every other session.
+        connection.execute("UPDATE users SET email_verified = true, failed_login_count = 0, locked_until = NULL, "
+                           "updated_at = now() WHERE id = %s", (user_id,))
+        sessions.end_all_sessions(connection, user_id)
+        audit(connection, user_id, "password_reset")
     return {"status": "password_changed"}
 
 

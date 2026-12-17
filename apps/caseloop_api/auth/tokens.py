@@ -27,6 +27,12 @@ def issue_token(connection, kind: str, identifier: str, payload: dict | None = N
     return token
 
 
+def restore_token(connection, kind: str, token: str) -> None:
+    """Make a consumed token usable again, for when the step it unlocks failed through no fault of the person."""
+    connection.execute("UPDATE verifications SET consumed_at = NULL, updated_at = now() "
+                       "WHERE token = %s AND kind = %s", (token_hash(token), kind))
+
+
 def consume_token(connection, kind: str, token: str):
     """Use a token once. Returns (identifier, payload) or None if unknown, used or expired."""
     row = connection.execute(

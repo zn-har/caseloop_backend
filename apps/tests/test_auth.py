@@ -6,6 +6,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fastapi import HTTPException
+
 from caseloop_api.auth import supabase
 from caseloop_api.auth.sessions import token_hash
 from caseloop_api.main import app
@@ -37,13 +39,20 @@ def site(monkeypatch):
         email = next(email for email, (subject, _) in credentials.items() if subject == account_id)
         credentials[email] = (account_id, password)
 
+    def delete_user(account_id):
+        for email, (subject, _) in list(credentials.items()):
+            if subject == account_id:
+                del credentials[email]
+
     monkeypatch.setattr(supabase, "create_user", create_user)
+    monkeypatch.setattr(supabase, "delete_user", delete_user)
     monkeypatch.setattr(supabase, "authenticate", authenticate)
     monkeypatch.setattr(supabase, "update_password", update_password)
     monkeypatch.setattr(auth_routes, "send_mail_quietly", lambda to, subject, text: inbox.append((to, subject, text)))
     owner_url = os.getenv("DATABASE_URL", "postgres://caseloop:caseloop@127.0.0.1:5432/caseloop")
     with psycopg.connect(owner_url, autocommit=True) as owner, TestClient(app) as browser:
         try:
+            browser.credentials = credentials
             yield browser, inbox, owner
         finally:
             ids = [r[0] for r in owner.execute("SELECT id FROM users WHERE email LIKE %s", ("%" + DOMAIN,))]
@@ -274,3 +283,59 @@ def test_social_signup_creates_a_client_and_cannot_take_an_advocate_email(site, 
         assert browser.get("/v1/account").json()["role"] == "client"
     finally:
         owner.execute("DELETE FROM verifications WHERE token = ANY(%s)", (pending_states,))
+
+
+def stored_users(owner, email):
+    return owner.execute("SELECT count(*) FROM users WHERE email = %s", (email,)).fetchone()[0]
+
+
+def test_sign_up_leaves_nothing_behind_when_supabase_is_down(site, monkeypatch):
+    browser, _, owner = site
+    email = "down" + DOMAIN
+
+    def unavailable(*_):
+        raise HTTPException(503, "The sign-in service is temporarily unavailable.")
+
+    monkeypatch.setattr(supabase, "create_user", unavailable)
+    assert sign_up(browser, email).status_code == 503
+    assert stored_users(owner, email) == 0
+
+
+def test_sign_up_removes_the_supabase_account_if_saving_ours_fails(site, monkeypatch):
+    browser, _, owner = site
+    email = "unsaved" + DOMAIN
+
+    def broken(*_, **__):
+        raise RuntimeError("database trouble")
+
+    monkeypatch.setattr(auth_routes, "create_user", broken)
+    with pytest.raises(RuntimeError):
+        sign_up(browser, email)
+    assert email not in browser.credentials and stored_users(owner, email) == 0
+    monkeypatch.undo()
+
+
+def test_a_reset_link_survives_a_supabase_outage(site, monkeypatch):
+    browser, inbox, _ = site
+    email = "outage" + DOMAIN
+    verified_account(browser, inbox, email)
+    browser.post("/v1/auth/password/forgot", json={"email": email})
+    token, new_password = link_token(inbox, "Reset"), "a brand new long passphrase"
+    working = supabase.update_password
+
+    def unavailable(*_):
+        raise HTTPException(503, "Could not change your password. Please try again later.")
+
+    monkeypatch.setattr(supabase, "update_password", unavailable)
+    assert browser.post("/v1/auth/password/reset", json={"token": token, "password": new_password}).status_code == 503
+    monkeypatch.setattr(supabase, "update_password", working)
+    assert browser.post("/v1/auth/password/reset", json={"token": token, "password": new_password}).status_code == 200
+
+
+def test_unknown_emails_never_reach_supabase(site, monkeypatch):
+    browser, _, _ = site
+    asked = []
+    monkeypatch.setattr(supabase, "authenticate", lambda *args: asked.append(args))
+    monkeypatch.setattr(auth_routes, "UNKNOWN_EMAIL_DELAY", 0)
+    assert sign_in(browser, "nobody" + DOMAIN).status_code == 401
+    assert asked == []

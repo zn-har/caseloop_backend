@@ -1,5 +1,6 @@
 """Supabase manages passwords for linked accounts. Caseloop issues its own sessions."""
 
+import logging
 import re
 from urllib.parse import urlencode
 from uuid import UUID
@@ -8,6 +9,8 @@ import httpx
 from fastapi import HTTPException
 
 from .settings import setting
+
+log = logging.getLogger("caseloop.supabase")
 
 
 def project_url(*, social: bool = False) -> str:
@@ -47,6 +50,23 @@ def create_user(email: str, password: str) -> str:
     return subject(response.json())
 
 
+def error_code(response) -> str | None:
+    try:
+        return response.json().get("error_code")
+    except (ValueError, AttributeError):
+        return None
+
+
+def delete_user(account_id: str) -> None:
+    """Undo create_user when the Caseloop account behind it could not be saved."""
+    try:
+        response = auth_request("DELETE", f"admin/users/{UUID(account_id)}", admin=True)
+        if not response.is_success:
+            log.error("Could not delete orphaned Supabase user %s (HTTP %s)", account_id, response.status_code)
+    except HTTPException:
+        log.error("Could not delete orphaned Supabase user %s", account_id)
+
+
 def subject(user: dict) -> str:
     try:
         return str(UUID(user["id"]))
@@ -58,7 +78,7 @@ def authenticate(email: str, password: str) -> str | None:
     response = auth_request("POST", "token?grant_type=password", body={
         "email": email, "password": password,
     })
-    if response.status_code == 400 and response.json().get("error_code") == "invalid_credentials":
+    if response.status_code == 400 and error_code(response) == "invalid_credentials":
         return None
     if response.status_code == 429:
         raise HTTPException(429, "Too many attempts. Try again later.")

@@ -21,5 +21,8 @@
     "app:seed": "docker compose -f infra/docker-compose.yml --profile app run --rm -e CASELOOP_DEMO_MODE=1 migrate npm run db:seed -w apps/identity",
     "app:logs": "docker compose -f infra/docker-compose.yml --profile app logs -f api worker",
     "app:down": "docker compose -f infra/docker-compose.yml --profile app down"
+  },
+  "devDependencies": {
+    "supabase": "^3.7.0"
   }
 }
