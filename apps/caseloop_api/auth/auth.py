@@ -1,7 +1,4 @@
-"""Who is calling: a signed-in session, or a fixture actor in local demo mode.
-
-Demo identifiers are not credentials; demo mode refuses to start in production.
-"""
+"""Resolve the caller from their signed-in Caseloop session."""
 from typing import Literal
 from uuid import UUID
 
@@ -12,14 +9,6 @@ from pydantic import BaseModel
 
 from ..db.database import with_service
 from .sessions import cookie_name, find_session
-
-DemoRole = Literal["client", "lawyer"]
-DEMO_ACTORS = {
-    "client": UUID("a5e10000-0000-4000-8000-000000000001"),
-    "lawyer": UUID("a5e10000-0000-4000-8000-000000000002"),
-}
-DEMO_COOKIE = "caseloop_demo_role"
-
 
 class SessionUser(BaseModel):
     id: UUID
@@ -34,9 +23,6 @@ def session_error(response, status: int, code: str) -> JSONResponse:
 
 
 def get_identity_session(request: Request) -> IdentitySession | None:
-    if request.app.state.demo_enabled and DEMO_COOKIE in request.cookies:
-        actor_id = DEMO_ACTORS.get(request.cookies[DEMO_COOKIE])
-        return IdentitySession(user=SessionUser(id=actor_id)) if actor_id else None
     if cookie_name() not in request.cookies:
         return None
     with with_service(request.app.state.database) as connection:

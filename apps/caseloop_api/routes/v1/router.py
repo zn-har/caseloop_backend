@@ -6,7 +6,6 @@ from .endpoints import (
     auth,
     advocates,
     calendar,
-    demo,
     documents,
     matters,
     messages,
@@ -29,4 +28,3 @@ router.include_router(admin.router)
 router.include_router(verification.router)
 router.include_router(notifications.router)
 router.include_router(account.router)
-router.include_router(demo.router)

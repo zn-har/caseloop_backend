@@ -20,7 +20,6 @@ def site(monkeypatch):
     """A browser on the Caseloop site, with outgoing email captured instead of sent."""
     monkeypatch.setenv("CASELOOP_COOKIE_SECURE", "false")
     monkeypatch.setenv("CASELOOP_WEB_ORIGIN", "http://web.test")
-    monkeypatch.delenv("DEV", raising=False)
     inbox = []
     credentials = {}
 

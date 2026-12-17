@@ -54,12 +54,12 @@ def wait_http(url):
     raise AssertionError("Local service did not become ready.")
 
 
-def test_open_demo_workspaces():
+def test_signed_out_home_requires_an_account():
     web_port, api_port = port(), port()
     web = f"http://127.0.0.1:{web_port}"
     api = f"http://127.0.0.1:{api_port}"
     env = {
-        **os.environ, "CASELOOP_API_ORIGIN": api, "DEV": "TRUE",
+        **os.environ, "CASELOOP_API_ORIGIN": api,
         "NEXT_TELEMETRY_DISABLED": "1", "CASELOOP_BROWSER_TEST": "1",
     }
     with ExitStack() as stack:
@@ -73,10 +73,7 @@ def test_open_demo_workspaces():
             browser = playwright.chromium.launch(channel=os.getenv("CASELOOP_BROWSER_CHANNEL", "chrome"))
             page = browser.new_page()
             page.goto(web)
-            for workspace in ("Client workspace", "Advocate workspace"):
-                page.get_by_role("button", name=workspace).click()
-                expect(page.get_by_role("heading", name="Caseloop demo")).to_have_count(0)
-                assert page.request.get(web + "/v1/account").ok
-                assert page.request.delete(web + "/v1/demo/workspace").ok
-                page.reload()
+            expect(page.get_by_role("link", name="Sign in", exact=True).first).to_be_visible()
+            expect(page.get_by_text("Local demo", exact=True)).to_have_count(0)
+            assert page.request.get(web + "/v1/account").status == 401
             browser.close()

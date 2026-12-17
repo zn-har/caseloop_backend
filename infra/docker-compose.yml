@@ -105,7 +105,12 @@ services:
     environment:
       DATABASE_APP_URL: postgresql://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
       REDIS_URL: redis://redis:6379/0
-      DEV: ${DEV:-TRUE}
+      CASELOOP_SUPABASE_URL: ${CASELOOP_SUPABASE_URL:-}
+      CASELOOP_SUPABASE_PUBLISHABLE_KEY: ${CASELOOP_SUPABASE_PUBLISHABLE_KEY:-}
+      CASELOOP_SUPABASE_SECRET_KEY: ${CASELOOP_SUPABASE_SECRET_KEY:-}
+      CASELOOP_SUPABASE_SOCIAL_URL: ${CASELOOP_SUPABASE_SOCIAL_URL:-}
+      CASELOOP_SUPABASE_SOCIAL_PUBLISHABLE_KEY: ${CASELOOP_SUPABASE_SOCIAL_PUBLISHABLE_KEY:-}
+      CASELOOP_SUPABASE_SOCIAL_PROVIDERS: ${CASELOOP_SUPABASE_SOCIAL_PROVIDERS:-}
       # Signed URLs must name a host the browser can reach; the relay makes the
       # same address work from inside the container.
       CASELOOP_STORAGE_ENDPOINT: http://localhost:9090

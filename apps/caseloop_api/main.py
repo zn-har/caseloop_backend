@@ -1,8 +1,5 @@
-import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from psycopg.conninfo import conninfo_to_dict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
@@ -12,33 +9,9 @@ from .db.database import create_pool
 from .routes.v1.router import router as v1_router
 
 
-BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-
-
-def demo_requested() -> bool:
-    value = os.environ.get("DEV")
-    if value is None:
-        try:
-            for line in BACKEND_ENV_FILE.read_text(encoding="utf-8-sig").splitlines():
-                key, separator, setting = line.partition("=")
-                if separator and key.strip() == "DEV":
-                    value = setting.split("#", 1)[0].strip().strip("\"'")
-        except FileNotFoundError:
-            return False
-    return value is not None and value.strip().upper() == "TRUE"
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     with create_pool() as database:
-        settings = conninfo_to_dict(database.conninfo)
-        requested = demo_requested()
-        if requested and os.environ.get("NODE_ENV") == "production":
-            raise ValueError("Demo mode is for local development.")
-        local_database = settings.get("host") in {"localhost", "127.0.0.1", "::1"}
-        if requested and (not local_database or settings.get("hostaddr")):
-            raise ValueError("Demo mode requires a loopback database.")
-        app.state.demo_enabled = requested
         app.state.database = database
         yield
 
