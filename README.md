@@ -1,45 +1,80 @@
 # CaseLoop Backend
 
-FastAPI lives in `apps/api`, Better Auth and migrations in `apps/identity`, and domain code in `packages/core`. The sibling `Caseloop` project runs the Next.js web app.
+FastAPI serves the product API. Routes are grouped into leads (advocate discovery and proposals), cases (matters, messages, documents and calendar), and operations (accounts, verification, administration and notifications). Node runs Drizzle migrations and the hearing-reminder worker.
 
 ## Local development
 
-Install Node.js 24, Python 3.12, uv, and Docker. Run these commands from this project.
+From this project, install dependencies and prepare a local PostgreSQL database.
 
 ```powershell
 npm.cmd ci
-uv sync --project apps/api --python 3.12 --locked
+uv sync --project apps --python 3.12 --locked
 npm.cmd run db:up
 npm.cmd run db:migrate -w apps/identity
+npm.cmd run dev:api
 ```
 
-For data created before the split, set `$env:CASELOOP_DATA_DIR = 'C:/work/Caseloop/infra/data'` before starting Compose.
+Configure Supabase Auth below, then start Next.js from the sibling frontend repository and sign in with a test account.
 
-Start identity in one terminal.
+## Supabase Auth
+
+Use a Supabase project in South Asia (Mumbai). In the backend `.env`, set
+`CASELOOP_SUPABASE_URL`, `CASELOOP_SUPABASE_PUBLISHABLE_KEY`, and
+`CASELOOP_SUPABASE_SECRET_KEY` from the project's dashboard. The secret key
+belongs only in the backend environment. Restart FastAPI after changing these
+settings.
+
+Keep the Email provider enabled and turn off public sign-ups in Supabase.
+Caseloop creates the Supabase identity server-side and continues to handle
+email confirmation, password recovery links, emailed second factors, and
+workspace sessions. Configure Caseloop's mail delivery for those flows. Use
+test accounts until the residency of email delivery, logs, and backups has
+been verified for production.
+
+Supabase is the only login provider.
+Keep the same Supabase project attached once accounts have been created.
+
+### Google and Apple for clients
+
+Create a separate Supabase project in South Asia (Mumbai) for client social
+sign-in. Keep public signup and the Email provider settings in the password
+project as described above. In the social project, enable signup, disable
+Email and anonymous auth, and enable only the Google and Apple providers
+you configure. Existing password accounts continue signing in with passwords.
+
+Register `https://<social-project-ref>.supabase.co/auth/v1/callback` with the
+identity provider. In the social project's Authentication URL Configuration,
+allow `<CASELOOP_WEB_ORIGIN>/v1/auth/sso/callback` for each deployment origin.
+Use the exact callback URL.
+
+Set these in the backend environment and restart the API:
+
+```dotenv
+CASELOOP_SUPABASE_SOCIAL_URL=https://<social-project-ref>.supabase.co
+CASELOOP_SUPABASE_SOCIAL_PUBLISHABLE_KEY=sb_publishable_...
+CASELOOP_SUPABASE_SOCIAL_PROVIDERS=google,apple
+```
+
+List only providers configured in that project. Follow the
+[Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+and [Supabase Apple setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-apple).
+Apple's web OAuth secret needs rotation every six months. Verify the identity
+providers' processing locations before allowing real users to use these flows.
+
+## Run the whole backend in Docker
+
+Docker runs the API, migrations, the hearing-reminder worker, PostgreSQL, Redis, S3Mock for documents and Mailpit for email.
 
 ```powershell
-$env:CASELOOP_LOCAL_AUTH = '1'
-$env:BETTER_AUTH_SECRET = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-npm.cmd run dev:identity
+npm.cmd run app:up
 ```
 
-In another terminal, run `npm.cmd run dev:api`. Check [API health](http://127.0.0.1:4000/healthz). Then start the frontend from the sibling `Caseloop` project.
+The API listens on `http://127.0.0.1:4000`. Start Next.js from the frontend repository as usual. Mailpit shows sent emails at `http://localhost:8025`. Use `npm.cmd run app:logs` to follow the API and worker, and `npm.cmd run app:down` to stop everything. The default database workflow above is unchanged.
 
-Run `npm.cmd run typecheck` and `npm.cmd test` with the migrated development database running. The browser suite also needs Chrome and the frontend dependencies installed. Set `CASELOOP_WEB_ROOT` if the frontend lives outside the sibling `Caseloop` folder.
+The local containers relay `127.0.0.1:5432` to PostgreSQL (`infra/loopback-relay.sh`). Never set `CASELOOP_LOOPBACK_RELAY` in production.
 
-```powershell
-uv run --project apps/api --group browser --locked pytest apps/api/browser
-```
+## Checks and case permissions
 
-See the [India hosting decision](docs/DEPLOYMENT.md) for deployment.
+Run `npm.cmd run typecheck` and `npm.cmd test`. The full suite requires migrated PostgreSQL. The browser suite also requires Chrome and frontend dependencies.
 
-## Security model (do not bypass)
-
-- The app connects as the **non-owner role** `caseloop_app`; RLS applies to it.
-  The owner role (`caseloop`) is for migrations/fixtures only — never request paths.
-- The FastAPI case route uses `with_rls()` to set `app.user_id` and `app.user_role` for the transaction. The internal identity service uses its `withRls()` helper for credential lookup.
-- `case_members` is the single authorization source for case access.
-- The leakage suite (`apps/identity/test/rls.leakage.test.ts`) must
-  stay green: an unrelated authenticated user gets **zero rows** from every
-  case-scoped table.
-- The API uses the elevated `service` context for identity lookups and credential writes. Case-list requests use the verified client’s ID and the PostgreSQL case policies.
+Request handling connects as the non-owner role `caseloop_app`. Product routes continue to use transaction-local PostgreSQL row-level security, with `case_members` governing case access. The owner role is reserved for migrations and fixtures.

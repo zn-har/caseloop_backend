@@ -1,0 +1,11 @@
+# Keep secrets, local state and host-built dependencies out of images.
+.env
+.env.*
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+infra/data
+apps/browser
+apps/tests

@@ -1,4 +1,4 @@
-﻿# CaseLoop — working agreement
+# CaseLoop — working agreement
 
 ## Commits
 
@@ -38,8 +38,20 @@ Upgrade only on measured triggers, not anticipation.
 ## Repository map
 
 ```
-apps/api   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI.
-apps/identity  Node 24 + Better Auth. Internal identity service, Drizzle schema, and migrations.
+apps   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI.
+  caseloop_api/main.py           FastAPI entry point and application setup.
+  caseloop_api/routes/v1/router.py  Registers product endpoints under /v1.
+  caseloop_api/routes/v1/endpoints/ Product routers by feature.
+  caseloop_api/schemas/         Pydantic request and response models by feature.
+  caseloop_api/auth/            Local demo actor lookup and permission checks.
+  caseloop_api/db/              Connection pool and row-level security transactions.
+  caseloop_api/integrations/    Object storage client.
+  caseloop_api/core/            Timeline helpers and shared vocabularies.
+apps/identity  Node 24. Drizzle schema, migrations, and reminder jobs.
+  src/db/         Schema, database access, migrations runner, RLS policies.
+  src/mail/       Email delivery.
+  src/reminders/  Hearing reminders and their worker.
+  src/scripts/    Local seed data.
 packages/core  Domain types, zod schemas, state machines, vocabularies. No I/O.
 docs/      DEPLOYMENT.md (hosting decision).
 infra/     docker-compose: Postgres 17 + Redis 7 (+ MinIO under 'storage' profile).
@@ -51,9 +63,8 @@ infra/     docker-compose: Postgres 17 + Redis 7 (+ MinIO under 'storage' profil
 npm run db:up                         # Postgres + Redis
 npm run db:generate -w apps/identity  # after schema changes
 npm run db:migrate  -w apps/identity  # DDL + RLS policies (idempotent)
-npm run db:seed     -w apps/identity  # local sample accounts + cases (CASELOOP_LOCAL_AUTH=1)
+npm run db:seed     -w apps/identity  # local sample accounts + cases (CASELOOP_DEMO_MODE=1)
 npm run dev:api                       # :4000, GET /healthz
-npm run dev:identity                  # internal Better Auth service, loopback :4001
 npm test                              # Node and Python suites; requires migrated PostgreSQL
 npm run typecheck                     # TypeScript workspaces
 ```

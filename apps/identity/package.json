@@ -3,24 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CaseLoop Better Auth identity service, PostgreSQL migrations, and RLS checks.",
+  "description": "CaseLoop database migrations, local fixtures, and reminder jobs.",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
-    "worker:reminders": "tsx src/reminder-worker.ts",
+    "worker:reminders": "tsx src/reminders/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
-    "auth:create-admin": "tsx src/provision-admin.ts",
-    "db:seed": "tsx src/seed-local.ts",
+    "db:seed": "tsx src/scripts/seed-local.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.6",
-    "better-auth": "^1.7.29",
     "bullmq": "^6.7.10",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.10.7",
+    "ioredis": "^6.1.1",
     "nodemailer": "^10.6.1",
     "pg": "^8.23.1"
   },

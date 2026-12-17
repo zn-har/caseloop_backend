@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 
 import { appPool, closePools, withOwner, withRls, type Tx } from '../src/db/client.js';
 import * as t from '../src/db/schema.js';
-import {prepareHearingReminders,deliverHearingReminder} from '../src/reminders.js';
+import {prepareHearingReminders,deliverHearingReminder} from '../src/reminders/reminders.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -146,6 +146,8 @@ async function seed() {
       kind:'hearing',dueAt:new Date(Date.now()+86400000),createdBy:ids.lawyerA});
     await tx.insert(t.proposals).values({id:crypto.randomUUID(),caseId:ids.caseA,lawyerId:ids.lawyerA,
       scope:'Fixture review',feesPaise:100,timeline:'One day'});
+    await tx.insert(t.engagementRequests).values({id:crypto.randomUUID(),caseId:ids.caseA,lawyerId:ids.lawyerA,
+      expiresAt:new Date(Date.now()+86400000)});
 
     await tx.insert(t.auditLogs).values([
       {
@@ -231,8 +233,10 @@ describe('case-scoped tables: unrelated user sees ZERO rows', () => {
     assert.equal(rows.length, 0);
   });
 
-  it('an unrelated client cannot read proposals, messages, read receipts or calendar entries',async()=>{
+  it('an unrelated client cannot read direct requests, proposals, messages, read receipts or calendar entries',async()=>{
     await asClientB(async tx=>{
+      assert.equal((await tx.select().from(t.engagementRequests)).length,0);
+      assert.equal((await tx.execute(sql`SELECT * FROM app.requested_matters`)).rows.length,0);
       assert.equal((await tx.select().from(t.proposals)).length,0);
       assert.equal((await tx.select().from(t.messages)).length,0);
       assert.equal((await tx.select().from(t.messageReads)).length,0);

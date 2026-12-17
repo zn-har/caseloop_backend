@@ -34,7 +34,7 @@ afternoon, not a migration.
                         │                one origin → no CORS
           ┌─────────────┴─────────────┐
           │                           │
-    apps/web (:3000)           apps/api (:4000)
+    apps/web (:3000)           apps (:4000)
     Next.js standalone          FastAPI
                                 │
                                 ├─ Internal Better Auth + Drizzle migrations
