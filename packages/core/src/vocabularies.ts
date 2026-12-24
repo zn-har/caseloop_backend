@@ -49,26 +49,8 @@ export const LANGUAGES = [
   'Odia',
 ] as const;
 
-export const INDIAN_CITIES = [
-  'Mumbai',
-  'Delhi',
-  'Bangalore',
-  'Hyderabad',
-  'Chennai',
-  'Kolkata',
-  'Pune',
-  'Ahmedabad',
-  'Jaipur',
-  'Lucknow',
-  'Chandigarh',
-  'Kochi',
-  'Indore',
-  'Nagpur',
-  'Bhopal',
-  'Patna',
-  'Guwahati',
-  'Thiruvananthapuram',
-] as const;
+// Mirrors `City` in apps/caseloop_api/core/vocabularies.py.
+export const SERVED_CITIES = ['Bangalore'] as const;
 
 export const BAR_COUNCILS = [
   'Bar Council of India',
@@ -90,5 +72,5 @@ export const BAR_COUNCILS = [
 export type LegalCategory = (typeof LEGAL_CATEGORIES)[number];
 export type AssistanceType = (typeof ASSISTANCE_TYPES)[number];
 export type Language = (typeof LANGUAGES)[number];
-export type IndianCity = (typeof INDIAN_CITIES)[number];
+export type ServedCity = (typeof SERVED_CITIES)[number];
 export type BarCouncil = (typeof BAR_COUNCILS)[number];

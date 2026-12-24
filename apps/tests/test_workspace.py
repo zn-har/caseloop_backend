@@ -56,11 +56,11 @@ def marketplace(monkeypatch):
 
 
 MATTER = {"title":"Apartment lease", "description":"Please help me review a proposed residential lease.",
-          "category":"Property Law","city":"Mumbai","assistanceType":"Contract Review","urgency":"medium"}
+          "category":"Property Law","city":"Bangalore","assistanceType":"Contract Review","urgency":"medium"}
 OFFER = {"scope":"Review the proposed lease and provide written comments.","fees":"3000.00","timeline":"Three days"}
 
 
-def verified(owner, user_id, specialisations=("Property Law",), cities=("Mumbai",), experience=5):
+def verified(owner, user_id, specialisations=("Property Law",), cities=("Bangalore",), experience=5):
     """Stands in for an admin approving the advocate; the review itself is tested below."""
     owner.execute("INSERT INTO lawyer_profiles(user_id,bar_registration,bar_council,specialisations,experience,"
                   "languages,cities,verification_status) VALUES(%s,'TEST/1','Test Council',%s,%s,%s,%s,'verified')",
@@ -89,7 +89,7 @@ def test_client_requests_a_verified_advocate_and_only_members_can_collaborate(ma
     assert act("lawyer","GET",path).status_code == 404
     assert act("client","GET","admin/accounts").status_code == 403
     credentials = {"barRegistration":"TEST/123","barCouncil":"Test Council","specialisation":"Property Law",
-                   "city":"Mumbai","experience":3,"language":"English"}
+                   "city":"Bangalore","experience":3,"language":"English"}
     assert act("lawyer","PUT","verification",credentials).status_code == 409
     ticket = act("lawyer","POST","verification/proof",{"size":5}).json()
     assert requests.put(ticket["url"], data=b"proof", headers={"If-None-Match":"*"}, timeout=3).ok
@@ -102,7 +102,7 @@ def test_client_requests_a_verified_advocate_and_only_members_can_collaborate(ma
     assert act("stranger","GET",review + "/proof").status_code == 403
     assert requests.get(act("admin","GET",review+"/proof").json()["url"],timeout=3).content == b"proof"
     assert act("admin","PUT",review,{"status":"verified","note":"Registration checked."}).status_code == 200
-    directory = act("client","GET","advocates?city=Mumbai&specialisation=Property%20Law").json()
+    directory = act("client","GET","advocates?city=Bangalore&specialisation=Property%20Law").json()
     assert any(person["id"] == str(users["lawyer"]) for person in directory)
     assert not any(person["id"] == str(users["lawyer"]) for person in act("client","GET","advocates?city=Delhi").json())
     seasoned = act("client","GET","advocates?min_experience=10").json()
@@ -221,6 +221,12 @@ def test_lapsed_request_hides_the_matter_and_refuses_a_proposal(marketplace):
     lapsed = request_for(act, "lawyer")
     assert lapsed["state"] == "expired" and lapsed["description"] is None
     assert act("lawyer","POST","requests/"+lapsed["id"]+"/proposal",OFFER).status_code == 409
+
+
+def test_matters_outside_bangalore_are_refused(marketplace):
+    act, _users, _owner = marketplace
+    assert act("client", "GET", "cases/options").json()["city"] == ["Bangalore"]
+    assert act("client", "POST", "cases", {**MATTER, "city": "Mumbai"}).status_code == 422
 
 
 def test_advocates_outside_the_matter_cannot_be_requested(marketplace):

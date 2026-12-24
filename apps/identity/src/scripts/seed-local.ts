@@ -19,21 +19,21 @@ const seedAccounts: SeedAccount[] = [
 
 const advocateProfiles = {
   lawyer: {
-    barRegistration: 'MAH/1234/2014', barCouncil: 'Bar Council of Maharashtra and Goa',
-    specialisations: ['Property Law', 'Civil Law'], experience: 11, languages: ['English', 'Hindi', 'Marathi'],
-    cities: ['Mumbai'], qualifications: ['LL.B.', 'LL.M.'], verificationStatus: 'verified' as const,
-    bio: 'Tenancy, lease and property title disputes in Mumbai courts.',
+    barRegistration: 'KAR/1234/2014', barCouncil: 'Karnataka State Bar Council',
+    specialisations: ['Property Law', 'Civil Law'], experience: 11, languages: ['English', 'Hindi', 'Kannada'],
+    cities: ['Bangalore'], qualifications: ['LL.B.', 'LL.M.'], verificationStatus: 'verified' as const,
+    bio: 'Tenancy, lease and property title disputes in Bangalore courts.',
   },
   lawyer2: {
-    barRegistration: 'DEL/5678/2017', barCouncil: 'Bar Council of Delhi',
+    barRegistration: 'KAR/5678/2017', barCouncil: 'Karnataka State Bar Council',
     specialisations: ['Family Law', 'Property Law'], experience: 7, languages: ['English', 'Hindi', 'Urdu'],
-    cities: ['Delhi', 'Mumbai'], qualifications: ['LL.B.'], verificationStatus: 'verified' as const,
+    cities: ['Bangalore'], qualifications: ['LL.B.'], verificationStatus: 'verified' as const,
     bio: 'Family settlements and property partition matters.',
   },
   lawyer3: {
     barRegistration: 'KAR/9012/2021', barCouncil: 'Karnataka State Bar Council',
     specialisations: ['Corporate & Commercial'], experience: 3, languages: ['English', 'Kannada'],
-    cities: ['Bengaluru'], qualifications: ['B.A. LL.B.'], verificationStatus: 'pending' as const,
+    cities: ['Bangalore'], qualifications: ['B.A. LL.B.'], verificationStatus: 'pending' as const,
     bio: 'Startup contracts and commercial agreements.',
   },
 };
@@ -173,9 +173,9 @@ async function seedCases(people: Record<string, AppUser>) {
 
   // Engaged matter: the full workspace (messages, calendar, proposal history).
   const lease = await postMatter(client, {
-    title: 'Commercial lease renewal review', category: 'Property Law', city: 'Mumbai',
+    title: 'Commercial lease renewal review', category: 'Property Law', city: 'Bangalore',
     assistanceType: 'Contract Review', urgency: 'medium',
-    description: 'My shop lease in Andheri ends next month. The landlord sent renewal terms with a 30% rent increase and a new lock-in clause. Opposing party: landlord, Mr. D. Kapoor.',
+    description: 'My shop lease in Indiranagar ends next month. The landlord sent renewal terms with a 30% rent increase and a new lock-in clause. Opposing party: landlord, Mr. D. Kapoor.',
   });
   await requestAdvocate(client, lease, lawyer);
   await requestAdvocate(client, lease, lawyer2);
@@ -194,9 +194,9 @@ async function seedCases(people: Record<string, AppUser>) {
 
   // Two proposals waiting for the client's decision.
   const tenancy = await postMatter(client, {
-    title: 'Tenant refusing to vacate flat', category: 'Property Law', city: 'Mumbai',
+    title: 'Tenant refusing to vacate flat', category: 'Property Law', city: 'Bangalore',
     assistanceType: 'Court Representation', urgency: 'high',
-    description: 'My tenant in Powai stopped paying rent four months ago and will not vacate after notice. Opposing party: tenant, Mr. S. Verma.',
+    description: 'My tenant in Koramangala stopped paying rent four months ago and will not vacate after notice. Opposing party: tenant, Mr. S. Verma.',
   });
   await requestAdvocate(client, tenancy, lawyer);
   await requestAdvocate(client, tenancy, lawyer2);
@@ -206,15 +206,15 @@ async function seedCases(people: Record<string, AppUser>) {
 
   // A request waiting on the demo advocate's reply, shown in their Requests inbox.
   const builder = await postMatter(client, {
-    title: 'Consumer complaint against builder', category: 'Civil Law', city: 'Mumbai',
+    title: 'Consumer complaint against builder', category: 'Civil Law', city: 'Bangalore',
     assistanceType: 'Legal Consultation', urgency: 'low',
-    description: 'Possession of my flat is delayed by two years. I want advice on filing before the consumer commission or MahaRERA.',
+    description: 'Possession of my flat is delayed by two years. I want advice on filing before the consumer commission or Karnataka RERA.',
   });
   await requestAdvocate(client, builder, lawyer, 'You were recommended for builder delays. Could you advise on the right forum?');
 
   // Another client's matter â€” Asha must never see it.
   await postMatter(client2, {
-    title: 'Mutual consent divorce', category: 'Family Law', city: 'Delhi',
+    title: 'Mutual consent divorce', category: 'Family Law', city: 'Bangalore',
     assistanceType: 'Court Representation', urgency: 'medium',
     description: 'We have agreed on terms and need help with the joint petition and the cooling-off period.',
   });

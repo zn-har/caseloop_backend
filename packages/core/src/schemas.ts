@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 
-import { ASSISTANCE_TYPES, BAR_COUNCILS, INDIAN_CITIES, LANGUAGES, LEGAL_CATEGORIES } from './vocabularies.js';
+import { ASSISTANCE_TYPES, BAR_COUNCILS, SERVED_CITIES, LANGUAGES, LEGAL_CATEGORIES } from './vocabularies.js';
 
 // ── Shared primitives ────────────────────────────────────────────────────────
 
@@ -35,7 +35,7 @@ export const lawyerProfileInputSchema = z.object({
   specialisations: z.array(z.enum(LEGAL_CATEGORIES)).min(1).max(5),
   experience: z.number().int().min(0).max(60),
   languages: z.array(z.enum(LANGUAGES)).min(1),
-  cities: z.array(z.enum(INDIAN_CITIES)).min(1),
+  cities: z.array(z.enum(SERVED_CITIES)).min(1),
   bio: z.string().max(2000).optional(),
   qualifications: z.array(z.string().min(1).max(120)).max(20),
 });
@@ -57,7 +57,7 @@ export const verificationDecisionSchema = z.object({
 export const caseCreateSchema = z.object({
   title: z.string().min(5).max(160),
   category: z.enum(LEGAL_CATEGORIES),
-  city: z.enum(INDIAN_CITIES),
+  city: z.enum(SERVED_CITIES),
   assistanceType: z.enum(ASSISTANCE_TYPES),
   urgency: z.enum(['low', 'medium', 'high', 'critical']),
   description: z.string().min(30).max(10_000),
