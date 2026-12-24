@@ -247,8 +247,9 @@ def test_session_cookie_holds_a_token_the_database_only_stores_hashed(site):
 # ── SSO, with the provider's network calls replaced ──────────────────────────
 
 
-def test_social_sign_in_requires_configuration(site):
+def test_social_sign_in_requires_configuration(site, monkeypatch):
     browser, _, _ = site
+    monkeypatch.setenv("CASELOOP_SUPABASE_SOCIAL_PUBLISHABLE_KEY", "")  # hides a developer's own .env
     assert browser.get("/v1/auth/providers").json() == []
     assert browser.get("/v1/auth/sso/google/start").status_code == 404
 
