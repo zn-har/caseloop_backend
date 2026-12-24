@@ -15,6 +15,7 @@
     "test": "npm run test --workspaces --if-present && npm run test:api",
     "test:api": "uv run --project apps --locked pytest apps/tests",
     "dev:api": "uv run --project apps --locked uvicorn caseloop_api.main:app --app-dir apps --host 127.0.0.1 --port 4000 --no-access-log",
+    "auth:create-admin": "uv run --directory apps --locked python -m caseloop_api.scripts.create_admin",
     "db:up": "docker compose -f infra/docker-compose.yml up -d",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "app:up": "docker compose -f infra/docker-compose.yml --profile app up -d --build",

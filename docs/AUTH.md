@@ -26,6 +26,13 @@ The first release uses emailed codes (`auth/email_code.py`). The authenticator l
 Turning it on needs setup and verify endpoints, the web screens, and a
 `CASELOOP_TOTP_KEY` (Fernet key).
 
+## Administrators
+
+Administrators are created only with `npm run auth:create-admin` on the server; no
+endpoint can create or promote one. Nobody sees a password: the new administrator
+chooses it from a single-use emailed link. Each creation is audited as `admin_created`
+with no actor, because it comes from the shell.
+
 ## Settings
 
 Set as environment variables (or in `Caseloop_Backend/.env` locally).

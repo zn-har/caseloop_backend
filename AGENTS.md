@@ -46,6 +46,7 @@ apps   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI
   caseloop_api/auth/            Local demo actor lookup and permission checks.
   caseloop_api/db/              Connection pool and row-level security transactions.
   caseloop_api/integrations/    Object storage client.
+  caseloop_api/scripts/         Operator commands, such as creating an administrator.
   caseloop_api/core/            Timeline helpers and shared vocabularies.
 apps/identity  Node 24. Drizzle schema, migrations, and reminder jobs.
   src/db/         Schema, database access, migrations runner, RLS policies.
@@ -64,6 +65,7 @@ npm run db:up                         # Postgres + Redis
 npm run db:generate -w apps/identity  # after schema changes
 npm run db:migrate  -w apps/identity  # DDL + RLS policies (idempotent)
 npm run db:seed     -w apps/identity  # local sample accounts + cases (CASELOOP_DEMO_MODE=1)
+npm run auth:create-admin -- EMAIL "NAME"  # administrator; emails a password link
 npm run dev:api                       # :4000, GET /healthz
 npm test                              # Node and Python suites; requires migrated PostgreSQL
 npm run typecheck                     # TypeScript workspaces

@@ -61,6 +61,22 @@ and [Supabase Apple setup](https://supabase.com/docs/guides/auth/social-sign-in/
 Apple's web OAuth secret needs rotation every six months. Verify the identity
 providers' processing locations before allowing real users to use these flows.
 
+## Create an administrator
+
+Sign-up offers only client and advocate accounts. Create administrators from the
+server's shell, with `DATABASE_APP_URL` and the Supabase and mail settings in place:
+
+```powershell
+npm.cmd run auth:create-admin -- founder@example.com "Full Name"
+```
+
+The command shows the database and Supabase project it will use, then asks before
+creating anything. It emails a link to choose a password, valid for 30 minutes.
+Use "Forgot password" for a new link. Without mail settings, local development
+prints the link instead. An email that already has an account is refused.
+
+`DATABASE_APP_URL` is read from the environment only, not from `.env`.
+
 ## Run the whole backend in Docker
 
 Docker runs the API, migrations, the hearing-reminder worker, PostgreSQL, Redis, S3Mock for documents and Mailpit for email.
