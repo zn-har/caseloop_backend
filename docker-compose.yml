@@ -1,6 +1,7 @@
-# CaseLoop local development stack — Postgres + Redis (+ optional MinIO).
-# Usage: docker compose -f infra/docker-compose.yml up -d
-# (or from the repo root: npm run db:up)
+# CaseLoop local development stack: the whole backend, FastAPI included.
+# Usage, from this folder: docker compose up -d --build
+# Settings such as CASELOOP_SUPABASE_* are read from the .env file beside this one.
+# Only Postgres and Redis, to run the API outside Docker: npm run db:up
 #
 # MinIO (local S3 stand-in) is opt-in because minio/minio and quay.io/minio are
 # not pullable from every network in 2026: docker compose --profile storage up -d
@@ -20,7 +21,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
+      - ${CASELOOP_DATA_DIR:-./infra/data}/postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U caseloop -d caseloop"]
       interval: 5s
@@ -33,7 +34,7 @@ services:
     ports:
       - "6379:6379"
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/redis:/data
+      - ${CASELOOP_DATA_DIR:-./infra/data}/redis:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -53,22 +54,21 @@ services:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/minio:/data
+      - ${CASELOOP_DATA_DIR:-./infra/data}/minio:/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # ── The whole backend in containers: docker compose --profile app up ──────
+  # ── The backend itself ────────────────────────────────────────────────────
   # Local development only. Demo mode stays on (no real sign-in exists yet) and
   # reaches Postgres through a loopback relay; see infra/loopback-relay.sh.
 
   # Local S3 stand-in for case files and verification proof. MinIO cannot be
-  # pulled from every network, so the app profile uses Adobe S3Mock instead.
+  # pulled from every network, so the backend uses Adobe S3Mock instead.
   s3mock:
     image: adobe/s3mock:latest
-    profiles: ["app"]
     container_name: caseloop-s3mock
     environment:
       COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: caseloop-documents
@@ -77,30 +77,43 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/s3mock:/data
+      - ${CASELOOP_DATA_DIR:-./infra/data}/s3mock:/data
 
   # One-shot: schema, policies and the app role. The API waits for it.
   migrate:
     build:
-      context: ..
-      dockerfile: infra/node.Dockerfile
-    image: caseloop-node:local
-    profiles: ["app"]
+      context: .
+      dockerfile: infra/api.Dockerfile
+    image: caseloop-api:local
     environment:
-      DATABASE_URL: postgres://caseloop:caseloop@127.0.0.1:5432/caseloop
-      DATABASE_APP_URL: postgres://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
-      CASELOOP_LOOPBACK_RELAY: 5432=postgres:5432
-    command: ["npm", "run", "db:migrate", "-w", "apps/identity"]
+      DATABASE_URL: postgres://caseloop:caseloop@postgres:5432/caseloop
+    command: ["/srv/venv/bin/python", "-m", "caseloop_api.scripts.migrate"]
     depends_on:
       postgres:
         condition: service_healthy
 
+  # Sample accounts and cases, only when asked for:
+  #   docker compose run --rm -e CASELOOP_DEMO_MODE=1 seed
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      dockerfile: infra/node.Dockerfile
+    image: caseloop-node:local
+    environment:
+      DATABASE_URL: postgres://caseloop:caseloop@127.0.0.1:5432/caseloop
+      DATABASE_APP_URL: postgres://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
+      CASELOOP_LOOPBACK_RELAY: 5432=postgres:5432
+    command: ["npm", "run", "db:seed", "-w", "apps/identity"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   api:
     build:
-      context: ..
+      context: .
       dockerfile: infra/api.Dockerfile
     image: caseloop-api:local
-    profiles: ["app"]
     container_name: caseloop-api
     environment:
       DATABASE_APP_URL: postgresql://caseloop_app:caseloop_app@127.0.0.1:5432/caseloop
@@ -131,8 +144,10 @@ services:
   # One-shot: a local certificate for Mailpit, created once. Mail delivery
   # insists on TLS, and the worker trusts exactly this certificate.
   mail-cert:
+    build:
+      context: .
+      dockerfile: infra/node.Dockerfile
     image: caseloop-node:local
-    profiles: ["app"]
     user: root
     entrypoint: ["sh", "-c"]
     command:
@@ -141,7 +156,7 @@ services:
         -subj /CN=mailpit -addext subjectAltName=DNS:mailpit
         -keyout /certs/key.pem -out /certs/cert.pem && chmod 644 /certs/*.pem
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs
+      - ${CASELOOP_DATA_DIR:-./infra/data}/mail-tls:/certs
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -149,7 +164,6 @@ services:
   # Catches every email the backend sends; read them at http://localhost:8025.
   mailpit:
     image: axllent/mailpit:latest
-    profiles: ["app"]
     container_name: caseloop-mailpit
     environment:
       MP_SMTP_TLS_CERT: /certs/cert.pem
@@ -157,15 +171,17 @@ services:
     ports:
       - "127.0.0.1:8025:8025"
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs:ro
+      - ${CASELOOP_DATA_DIR:-./infra/data}/mail-tls:/certs:ro
     depends_on:
       mail-cert:
         condition: service_completed_successfully
 
   # Hearing reminders. Not demo code, so it talks to Postgres by service name.
   worker:
+    build:
+      context: .
+      dockerfile: infra/node.Dockerfile
     image: caseloop-node:local
-    profiles: ["app"]
     container_name: caseloop-worker
     environment:
       DATABASE_URL: postgres://caseloop:caseloop@postgres:5432/caseloop
@@ -177,7 +193,7 @@ services:
       CASELOOP_MAIL_FROM: CaseLoop <reminders@caseloop.test>
       NODE_EXTRA_CA_CERTS: /certs/cert.pem
     volumes:
-      - ${CASELOOP_DATA_DIR:-./data}/mail-tls:/certs:ro
+      - ${CASELOOP_DATA_DIR:-./infra/data}/mail-tls:/certs:ro
     restart: unless-stopped
     depends_on:
       mailpit:

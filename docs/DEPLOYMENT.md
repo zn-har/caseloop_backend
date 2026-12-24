@@ -37,7 +37,7 @@ afternoon, not a migration.
     apps/web (:3000)           apps (:4000)
     Next.js standalone          FastAPI
                                 │
-                                ├─ Internal Better Auth + Drizzle migrations
+                                ├─ Internal Better Auth + Alembic migrations
           │                           │
           └─────────┬─────────────────┘
                     │
@@ -159,7 +159,7 @@ The planned Compose deployment places Next.js, FastAPI, and the internal Better 
 service on the Mumbai VM. Route public requests through Caddy and keep the
 identity listener private. The loopback development listener must share a
 network namespace with FastAPI, or the production packaging must provide a
-private service address. PostgreSQL and the existing Drizzle migrations
+private service address. PostgreSQL and the existing Alembic migrations
 continue to enforce row-level security.
 
 **Changes / corrections to the architecture doc:**

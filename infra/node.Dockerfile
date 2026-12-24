@@ -1,5 +1,4 @@
-# Node side of the backend: migrations, demo seed and the hearing-reminder
-# worker. Build from the backend root:
+# Node side of the backend: demo seed and the hearing-reminder worker. Build from the backend root:
 #   docker build -f infra/node.Dockerfile .
 FROM node:24-alpine
 

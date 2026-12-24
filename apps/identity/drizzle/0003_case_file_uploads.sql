@@ -1,1 +1,0 @@
-ALTER TABLE "documents" ADD COLUMN "uploaded" boolean DEFAULT true NOT NULL;

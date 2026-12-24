@@ -3,14 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CaseLoop database migrations, local fixtures, and reminder jobs.",
+  "description": "CaseLoop local fixtures and reminder jobs.",
   "scripts": {
     "worker:reminders": "tsx src/reminders/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
-    "db:seed": "tsx src/scripts/seed-local.ts",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/db/migrate.ts"
+    "db:seed": "tsx src/scripts/seed-local.ts"
   },
   "dependencies": {
     "bullmq": "^6.7.10",
@@ -23,7 +21,6 @@
     "@types/node": "^24.10.1",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "^0.31.11",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   }

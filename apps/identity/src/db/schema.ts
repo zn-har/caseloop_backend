@@ -8,7 +8,9 @@
 //     inside cases.description).
 //   - All timestamps are timestamptz. All ids are uuid v4 (gen_random_uuid).
 //
-// RLS lives in ./policies.sql, applied by migrate.ts AFTER the drizzle DDL.
+// This file only types the queries of the Node code (worker, seed, leakage suite).
+// Tables and RLS are created from apps/caseloop_api/db: after adding a migration
+// there, mirror the change here if Node code uses the table.
 
 import {
   bigint,

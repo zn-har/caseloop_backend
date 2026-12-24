@@ -3,6 +3,7 @@ name = "caseloop-api"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.16,<2",
     "argon2-cffi>=23,<26",
     "boto3>=1.35,<2",
     "cryptography>=43",
@@ -28,3 +29,7 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+# For `alembic revision` only; caseloop_api/scripts/migrate.py applies migrations.
+[tool.alembic]
+script_location = "%(here)s/caseloop_api/db/migrations"

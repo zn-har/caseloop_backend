@@ -44,26 +44,27 @@ apps   Python 3.12 + FastAPI. Owns product endpoints, authorization, and OpenAPI
   caseloop_api/routes/v1/endpoints/ Product routers by feature.
   caseloop_api/schemas/         Pydantic request and response models by feature.
   caseloop_api/auth/            Local demo actor lookup and permission checks.
-  caseloop_api/db/              Connection pool and row-level security transactions.
+  caseloop_api/db/              Connection pool, Alembic migrations, and RLS policies (policies.sql).
   caseloop_api/integrations/    Object storage client.
   caseloop_api/scripts/         Operator commands, such as creating an administrator.
   caseloop_api/core/            Timeline helpers and shared vocabularies.
-apps/identity  Node 24. Drizzle schema, migrations, and reminder jobs.
-  src/db/         Schema, database access, migrations runner, RLS policies.
+apps/identity  Node 24. Reminder jobs and local seed data.
+  src/db/         Database access and table types for the Node code.
   src/mail/       Email delivery.
   src/reminders/  Hearing reminders and their worker.
   src/scripts/    Local seed data.
 packages/core  Domain types, zod schemas, state machines, vocabularies. No I/O.
 docs/      DEPLOYMENT.md (hosting decision).
-infra/     docker-compose: Postgres 17 + Redis 7 (+ MinIO under 'storage' profile).
+docker-compose.yml  Whole local backend: API, worker, Postgres 17, Redis 7 (+ MinIO under 'storage' profile).
+infra/     Dockerfiles and local container data.
 ```
 
 ## Commands
 
 ```bash
 npm run db:up                         # Postgres + Redis
-npm run db:generate -w apps/identity  # after schema changes
-npm run db:migrate  -w apps/identity  # DDL + RLS policies (idempotent)
+(cd apps && uv run alembic revision --rev-id 0002 -m "what changes")  # new migration; write its SQL by hand
+npm run db:migrate                    # tables + RLS policies (idempotent)
 npm run db:seed     -w apps/identity  # local sample accounts + cases (CASELOOP_DEMO_MODE=1)
 npm run auth:create-admin -- EMAIL "NAME"  # administrator; emails a password link
 npm run dev:api                       # :4000, GET /healthz

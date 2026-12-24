@@ -1,6 +1,6 @@
 # CaseLoop Backend
 
-FastAPI serves the product API. Routes are grouped into leads (advocate discovery and proposals), cases (matters, messages, documents and calendar), and operations (accounts, verification, administration and notifications). Node runs Drizzle migrations and the hearing-reminder worker.
+FastAPI serves the product API. Routes are grouped into leads (advocate discovery and proposals), cases (matters, messages, documents and calendar), and operations (accounts, verification, administration and notifications). Python also runs the database migrations; Node runs the hearing-reminder worker.
 
 ## Local development
 
@@ -10,7 +10,7 @@ From this project, install dependencies and prepare a local PostgreSQL database.
 npm.cmd ci
 uv sync --project apps --python 3.12 --locked
 npm.cmd run db:up
-npm.cmd run db:migrate -w apps/identity
+npm.cmd run db:migrate
 npm.cmd run dev:api
 ```
 
@@ -82,10 +82,18 @@ prints the link instead. An email that already has an account is refused.
 Docker runs the API, migrations, the hearing-reminder worker, PostgreSQL, Redis, S3Mock for documents and Mailpit for email.
 
 ```powershell
-npm.cmd run app:up
+docker compose up -d --build
 ```
 
-The API listens on `http://127.0.0.1:4000`. Start Next.js from the frontend repository as usual. Mailpit shows sent emails at `http://localhost:8025`. Use `npm.cmd run app:logs` to follow the API and worker, and `npm.cmd run app:down` to stop everything. The default database workflow above is unchanged.
+The API listens on `http://127.0.0.1:4000`. Start Next.js from the frontend repository as usual. Mailpit shows sent emails at `http://localhost:8025`. Use `docker compose logs -f api worker` to follow the API and worker, and `docker compose down` to stop everything. Run these from the backend root: Compose reads `CASELOOP_SUPABASE_*` from the `.env` file there.
+
+To load the sample accounts and cases:
+
+```powershell
+docker compose run --rm -e CASELOOP_DEMO_MODE=1 seed
+```
+
+`npm.cmd run db:up` still starts only PostgreSQL and Redis, for running the API outside Docker.
 
 The local containers relay `127.0.0.1:5432` to PostgreSQL (`infra/loopback-relay.sh`). Never set `CASELOOP_LOOPBACK_RELAY` in production.
 
